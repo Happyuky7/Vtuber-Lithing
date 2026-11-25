@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Permisos de la ventana principal.","local":true,"windows":["main"],"permissions":["core:default","core:window:allow-set-size","core:window:allow-set-min-size","core:window:allow-set-decorations","core:window:allow-set-always-on-top","core:window:allow-destroy","core:window:allow-set-title","dialog:default","opener:default"]}}

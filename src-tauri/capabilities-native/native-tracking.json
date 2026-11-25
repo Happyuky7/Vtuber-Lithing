@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "native-tracking",
+  "description": "Native face and hand tracking (Beta). Only read when the native-tracking feature is built (see build.rs).",
+  "windows": [
+    "main"
+  ],
+  "platforms": [
+    "windows",
+    "linux"
+  ],
+  "permissions": [
+    "lithing-tracking:default"
+  ]
+}

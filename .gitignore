@@ -1,0 +1,53 @@
+# JavaScript
+node_modules/
+dist/
+*.log
+
+# Rust and Tauri
+src-tauri/target/
+# Native tracking models and ONNX Runtime / DirectML staged by src-tauri/build.rs for the bundle
+src-tauri/native-runtime/
+
+# Generated MediaPipe runtime files
+public/mediapipe/wasm/
+!public/mediapipe/.gitkeep
+
+# Local builds and packaging
+builds/
+*.msi
+*.exe
+*.AppImage
+*.deb
+*.rpm
+*.apk
+*.aab
+
+# Signing material: release keystores, updater keys and their passwords (never in a repository)
+*.keystore
+*.jks
+*.key
+*.password
+release-key.txt
+
+# Environment and editor files
+.env
+.env.*
+!.env.example
+.idea/
+.vscode/
+*.swp
+*.suo
+
+# Operating systems
+.DS_Store
+Thumbs.db
+
+# Local Android toolchain (downloaded JDK, >500 MB - never commit)
+.tools/
+
+# Android build output
+src-tauri/gen/android/.gradle/
+src-tauri/gen/android/build/
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/local.properties
+src-tauri/gen/android/app/src/main/jniLibs/

@@ -1,0 +1,27 @@
+node_modules
+dist
+builds
+src-tauri/target
+.git
+.pnpm-store
+*.log
+public-release
+downloadsapptest
+src-tauri/gen/android/.gradle
+src-tauri/gen/android/build
+src-tauri/gen/android/app/build
+
+# Large local folders the Linux build never needs (they made the build context crash BuildKit).
+vtuber-lithing-rust-native/target
+**/.claude
+.tools
+.streaming
+release
+publishing
+NoProyecto1
+Images anime personaje
+otras cosas nada que ver 1
+src-tauri/gen/android
+github
+src-tauri/native-runtime
+otros

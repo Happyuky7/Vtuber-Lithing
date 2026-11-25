@@ -1,0 +1,44 @@
+/* Host-rendered extension UI: stage overlays and modals (src/app/sdk-ui.ts). */
+
+.sdk-overlay-layer { position: absolute; inset: 0; z-index: 9; display: grid; grid-template-columns: 1fr auto 1fr; grid-template-rows: 1fr auto 1fr; gap: 12px; padding: 14px; pointer-events: none; }
+.sdk-overlay-slot { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; pointer-events: none; }
+.sdk-overlay-slot[data-position$="left"] { align-items: flex-start; }
+.sdk-overlay-slot[data-position$="right"] { align-items: flex-end; }
+.sdk-overlay-slot[data-position="top"], .sdk-overlay-slot[data-position="center"], .sdk-overlay-slot[data-position="bottom"] { align-items: center; }
+.sdk-overlay-slot[data-position^="top"] { justify-content: flex-start; }
+.sdk-overlay-slot[data-position^="bottom"] { justify-content: flex-end; }
+.sdk-overlay-slot[data-position="left"], .sdk-overlay-slot[data-position="center"], .sdk-overlay-slot[data-position="right"] { justify-content: center; }
+.sdk-overlay-slot[data-position="top-left"] { grid-area: 1 / 1; } .sdk-overlay-slot[data-position="top"] { grid-area: 1 / 2; } .sdk-overlay-slot[data-position="top-right"] { grid-area: 1 / 3; }
+.sdk-overlay-slot[data-position="left"] { grid-area: 2 / 1; } .sdk-overlay-slot[data-position="center"] { grid-area: 2 / 2; } .sdk-overlay-slot[data-position="right"] { grid-area: 2 / 3; }
+.sdk-overlay-slot[data-position="bottom-left"] { grid-area: 3 / 1; } .sdk-overlay-slot[data-position="bottom"] { grid-area: 3 / 2; } .sdk-overlay-slot[data-position="bottom-right"] { grid-area: 3 / 3; }
+.sdk-overlay { max-width: min(360px, 100%); pointer-events: auto; }
+.sdk-overlay[hidden] { display: none; }
+/* The HUD sits in the top-right corner of the editor. */
+.sdk-overlay-slot[data-position="top-right"] { padding-top: 44px; }
+body.stream-mode .sdk-overlay-slot[data-position="top-right"], body.ui-hidden .sdk-overlay-slot[data-position="top-right"] { padding-top: 0; }
+body.stream-mode .sdk-overlay:not(.sdk-show-in-stream), body.scene-mode .sdk-overlay:not(.sdk-show-in-stream) { display: none; }
+body.home-mode .sdk-overlay-layer, body.preview-mode .sdk-overlay-layer { display: none; }
+:root[data-platform="mobile"] .sdk-overlay-layer { padding: 64px 12px calc(84px + env(safe-area-inset-bottom, 0px)); }
+:root[data-platform="mobile"] body.scene-mode .sdk-overlay-layer { padding: 12px 12px calc(72px + env(safe-area-inset-bottom, 0px)); }
+:root[data-platform="mobile"] .sdk-overlay-slot[data-position="top-right"] { padding-top: 0; }
+
+.sdk-modal { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; overflow: auto; padding: 24px; background: rgba(5,7,11,.86); backdrop-filter: blur(8px); }
+.sdk-modal-dialog { width: min(560px, 100%); max-height: calc(100vh - 48px); overflow: auto; padding: 24px; border: 1px solid #3c4658; border-radius: 12px; background: #181d27; box-shadow: 0 22px 70px rgba(0,0,0,.5); }
+.sdk-modal-badge { display: inline-block; margin-bottom: 10px; padding: 3px 9px; border-radius: 99px; background: rgba(var(--accent-rgb), .2); color: var(--accent-text); font-size: 12px; font-weight: 700; letter-spacing: .04em; }
+.sdk-modal-dialog h1 { margin: 0 0 12px; font-size: 20px; }
+.sdk-modal-dialog h2 { margin: 16px 0 6px; color: #dbe2ee; font-size: 13px; }
+.sdk-modal-dialog p, .sdk-modal-dialog li { color: #b5becc; font-size: 14px; line-height: 1.55; }
+.sdk-modal-dialog p { margin: 0 0 10px; }
+.sdk-modal-dialog ul { margin: 0 0 12px; padding-left: 20px; }
+.sdk-modal-dialog code { padding: 1px 5px; border-radius: 4px; background: #10141b; color: #c9d4e7; font-size: 12px; }
+.sdk-modal-check { margin: 10px 0; font-size: 14px; }
+.sdk-modal-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.sdk-modal-actions button { flex: 1 1 140px; width: auto; margin: 0; }
+.sdk-modal-actions button.primary:disabled { opacity: .45; cursor: not-allowed; }
+button.sdk-danger { border-color: #9a3b3b; background: #3a1d22; color: #ffd0d0; }
+button.sdk-danger:hover { background: #4a242a; }
+.sdk-modal-dialog .sdk-permission-list { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 8px; padding: 0; list-style: none; }
+.sdk-modal-dialog .sdk-permission-list li { padding: 3px 7px; border-radius: 5px; background: #222937; color: #c9d4e7; font-size: 12px; }
+:root[data-platform="mobile"] .sdk-modal { padding: 12px; place-items: end center; }
+:root[data-platform="mobile"] .sdk-modal-dialog { max-height: calc(100vh - 24px); padding: 20px 18px calc(18px + env(safe-area-inset-bottom, 0px)); }
+:root[data-platform="mobile"] .sdk-modal-actions button { min-height: 46px; }

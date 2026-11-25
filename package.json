@@ -1,0 +1,38 @@
+{
+  "name": "vtuber-lithing",
+  "private": true,
+  "version": "1.0.0",
+  "author": "Happyuky7",
+  "homepage": "https://github.com/Happyuky7/Vtuber-Lithing",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Happyuky7/Vtuber-Lithing.git"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "sync:mediapipe": "node scripts/sync-mediapipe-assets.mjs",
+    "postinstall": "pnpm sync:mediapipe",
+    "tauri": "node scripts/tauri-dev.mjs",
+    "release:build": "node scripts/release-build.mjs",
+    "release:android": "node scripts/release-android.mjs",
+    "release:collect": "node scripts/collect-release.mjs"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^0.10.22-rc.20250304",
+    "@pixiv/three-vrm": "^3.4.2",
+    "@tauri-apps/api": "^2.4.1",
+    "@tauri-apps/plugin-dialog": "^2.2.1",
+    "@tauri-apps/plugin-opener": "^2.5.5",
+    "jsqr": "1.4.0",
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.4.1",
+    "@types/three": "^0.174.0",
+    "typescript": "~5.7.3",
+    "vite": "^6.4.6"
+  }
+}

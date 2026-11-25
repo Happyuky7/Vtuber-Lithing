@@ -1,0 +1,117 @@
+Vtuber-Lithing Software Community License v1.0
+
+Copyright (c) 2026 Happyuky7 and Vtuber-Lithing contributors.
+All rights reserved except as expressly granted under this license.
+
+1. Scope
+
+This license applies only to the Vtuber-Lithing software, including
+its source code, official installers, official builds, bundled official modules,
+and official project documentation that is expressly distributed under this
+license.
+
+This license does not automatically grant rights to third-party avatars,
+plugins, assets, models, textures, audio, artwork, or branding that may be
+used with the software.
+
+2. Permitted use
+
+Any person may use, run, and download the software free of charge for personal,
+creative, community, educational, testing, and streaming purposes.
+
+3. Source code and contributions
+
+If source code is published, users may read it, study it, modify it for
+personal use, and submit contributions through the official project channels.
+
+By submitting a contribution to the project, you grant the project owner and
+maintainers a perpetual, worldwide, non-exclusive, royalty-free right to use,
+modify, distribute, sublicense, and relicense that contribution as part of the
+software and its future releases.
+
+4. Non-commercial redistribution
+
+You may redistribute the unmodified software free of charge only if all of the
+following remain true:
+
+- this license, copyright notices, and credits are preserved;
+- no fee is charged for the core software;
+- the software is not presented as an official release other than the original
+  official release;
+- the Vtuber-Lithing name, logo, and branding are not used in a
+  misleading way.
+
+5. Commercial restrictions
+
+Without prior written permission from the copyright holder, you may not:
+
+- sell the core software;
+- sell installers, builds, or packages that include the core software;
+- redistribute the core software as a paid product;
+- relicense the core software under a different license;
+- reupload official builds to paid stores, bundles, or marketplaces;
+- present a modified fork as an official Vtuber-Lithing release.
+
+6. Third-party plugins and extensions
+
+Independently created third-party plugins, modules, extensions, and
+integrations may be distributed under their author's chosen license, including
+commercial licenses, provided that they:
+
+- do not include substantial portions of the core software except where
+  expressly allowed by the SDK or other official developer materials;
+- do not redistribute the core software without permission;
+- do not claim to be official Vtuber-Lithing software unless
+  authorized;
+- comply with the Vtuber-Lithing Software Plugin Policy and Content
+  Policy.
+
+7. Third-party avatars, models, assets, and content
+
+Avatars, VRM files, textures, outfits, accessories, animations, audio, and
+other content used with the software remain subject to the rights and licenses
+set by their original creators or rightsholders.
+
+You are responsible for making sure that any avatar, asset, or content you load,
+distribute, or monetize through the software is lawful and compatible with:
+
+- the creator's license or permission terms;
+- this software license;
+- the Vtuber-Lithing Software Content Policy;
+- the Vtuber-Lithing Software Avatar and Asset Policy.
+
+8. Official distribution and donations
+
+The project owner may distribute the software free of charge and may accept
+donations, tips, sponsorships, or other community support related to the
+software and its official distribution.
+
+9. Branding and trademarks
+
+The name Vtuber-Lithing, as well as related logos, visual
+identity, official mascot character, official website, and official builds,
+are not granted under this license except with express permission. What may be
+done with them without asking, such as tutorials, reviews and fan art, is set
+out in BRANDING_POLICY.md.
+
+10. No warranty
+
+The software is provided "as is", without warranty of any kind, express or
+implied. Use of the software is at the end user's own risk.
+
+11. Limitation of liability
+
+To the maximum extent permitted by law, the copyright holder and contributors
+shall not be liable for any claim, damages, or other liability arising from or
+in connection with the software or its use.
+
+12. Termination
+
+If you violate this license, the rights granted to you under it terminate
+automatically.
+
+13. Separate commercial permission
+
+Any commercial sale, paid redistribution, white-label distribution, or other
+commercial exploitation of the core software requires separate written
+permission from the copyright holder.

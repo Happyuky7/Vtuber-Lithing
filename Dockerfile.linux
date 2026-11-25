@@ -1,0 +1,87 @@
+# Builds the Linux packages (AppImage, .deb, .rpm) on any machine with Docker.
+#
+#   docker build -f Dockerfile.linux --output type=local,dest=builds/linux .
+#
+# The packages land in builds/linux/. Only they leave the build: the several-GB
+# Cargo target never becomes an image layer, which Docker Desktop can choke on.
+FROM rust:1-bookworm AS build
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    ca-certificates \
+    clang \
+    curl \
+    file \
+    libayatana-appindicator3-dev \
+    libclang-dev \
+    librsvg2-dev \
+    libssl-dev \
+    libwebkit2gtk-4.1-dev \
+    libxdo-dev \
+    patchelf \
+    pkg-config \
+    rpm \
+    squashfs-tools \
+    unzip \
+    wget \
+    xdg-utils \
+    && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
+# ONNX Runtime for the native tracking engine (Beta): Microsoft's libonnxruntime.so from the
+# official NuGet package (glibc 2.28). The app loads it at run time from its resources (ort
+# `load-dynamic`); the static build `ort` would download needs glibc 2.38 and GCC 13, newer
+# than this image and than distributions the packages support. Keep the version in step
+# with the one `ort` targets (vtuber-lithing-rust-native/Cargo.toml).
+ARG ONNXRUNTIME_VERSION=1.31.0
+ARG ONNXRUNTIME_SHA256=7e35fdb4f5adb62f01e60798e2e5ed05108f5fbbe1cca03fbcc37903cf7c5e3b
+RUN curl -fsSL -o /tmp/onnxruntime.nupkg https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/${ONNXRUNTIME_VERSION}/microsoft.ml.onnxruntime.${ONNXRUNTIME_VERSION}.nupkg \
+    && echo "${ONNXRUNTIME_SHA256}  /tmp/onnxruntime.nupkg" | sha256sum -c - \
+    && mkdir -p /onnxruntime \
+    && unzip -j -o /tmp/onnxruntime.nupkg runtimes/linux-x64/native/libonnxruntime.so LICENSE ThirdPartyNotices.txt -d /onnxruntime \
+    && rm /tmp/onnxruntime.nupkg
+ENV LITHING_ONNXRUNTIME_DIR=/onnxruntime
+
+# Same pnpm as the lockfile was written with.
+RUN npm install --global pnpm@11.23.0
+
+WORKDIR /app
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY scripts ./scripts
+RUN pnpm install --frozen-lockfile
+
+COPY . .
+# The native engine's ONNX models: from the sibling checkout when the context has it (development),
+# otherwise from the engine's release (public repository), checked against its SHA-256.
+ARG LITHING_MODELS_URL=https://github.com/Happyuky7/lithing-native-tracking-rs/releases/download/v0.1.0/lithing-native-tracking-models-0.1.0.zip
+ARG LITHING_MODELS_SHA256=e88d6317842e1b44ea88ebaecff151e1159821732db22a6a7c69f0ce7124fb06
+RUN mkdir -p /models \
+ && if ls vtuber-lithing-rust-native/models/*.onnx >/dev/null 2>&1; then \
+      cp vtuber-lithing-rust-native/models/*.onnx /models/ && cp vtuber-lithing-rust-native/MODELS.md /models/ 2>/dev/null || true; \
+    else \
+      curl -fsSL "$LITHING_MODELS_URL" -o /tmp/models.zip \
+      && echo "$LITHING_MODELS_SHA256  /tmp/models.zip" | sha256sum -c - \
+      && unzip -q /tmp/models.zip -d /models && rm /tmp/models.zip; \
+    fi
+ENV LITHING_MODELS_DIR=/models
+ENV CARGO_TARGET_DIR=/target
+# Containers have no FUSE; let the AppImage tooling unpack itself instead.
+ENV APPIMAGE_EXTRACT_AND_RUN=1
+# With the native tracking engine (Beta, the default feature): its camera crate (nokhwa's
+# V4L2 backend) generates bindings to the kernel's videodev2.h with bindgen, hence clang
+# and libclang-dev above. build.rs stages the models and libonnxruntime.so, which
+# tauri.linux.conf.json bundles as <resources>/models and <resources>/libonnxruntime.so.
+# Official release: --build-arg VTL_OFFICIAL_BUILD=1 --build-arg VTL_SELF_UPDATE=1 (hardware
+# survey and in-app updates, as pnpm release:build on Windows). The updater key never enters
+# the image: sign the AppImage on the host afterwards (tauri signer sign), then release:collect.
+# No default: the app checks only that they are set (option_env!), so an unset ARG must stay
+# out of the environment rather than be an empty string.
+ARG VTL_OFFICIAL_BUILD
+ARG VTL_SELF_UPDATE
+RUN pnpm exec tauri build --bundles appimage,deb,rpm
+
+RUN mkdir /packages && cp /target/release/bundle/appimage/*.AppImage /target/release/bundle/deb/*.deb /target/release/bundle/rpm/*.rpm /packages/
+
+FROM scratch AS packages
+COPY --from=build /packages/ /

@@ -1,0 +1,276 @@
+/* The sprite canvas sits above the 3D one; only one of them ever draws. */
+#pngtuber-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+}
+body.pngtuber-active #canvas-host > canvas:not(#pngtuber-canvas) { display: none; }
+
+/* ---------- The module's own environment ----------
+   PNGTuber shares the stage, the tracking and the microphone with the 3D path,
+   but nothing that describes a mesh in a lit scene. Those panels step aside
+   while a sprite set is on screen rather than sitting there doing nothing. */
+.png-panel { display: none; padding: 12px 0; border-top: 1px solid #2a303c; }
+.png-panel h3 { margin: 0 0 9px; font-size: 14px; }
+.png-panel > button { width: 100%; margin-bottom: 4px; }
+/* The sidebar tabs hide panels with the hidden attribute, so this must not
+   outrank it or the panel would show on every tab. */
+body.avatar-kind-png .png-panel:not([hidden]) { display: block; }
+
+body.avatar-kind-png details[data-panel="avatar"],
+body.avatar-kind-png details[data-panel="expressions"],
+body.avatar-kind-png .module-overview,
+body.avatar-kind-png .accessory-panel,
+body.avatar-kind-png .collision-panel,
+body.avatar-kind-png .throwables-panel,
+body.avatar-kind-png .sdk-extension-panel { display: none; }
+
+/* Inside facial tracking, only what a sprite can actually use stays: the mouth
+   comes from the microphone and the eyes from the blink, so the pose sliders and
+   the VRM mouth curve have nothing to drive. */
+body.avatar-kind-png details:has(#hand-tracking),
+body.avatar-kind-png label:has(#mouth-sensitivity),
+body.avatar-kind-png label:has(#mouth-threshold),
+body.avatar-kind-png label:has(#mouth-max),
+body.avatar-kind-png label:has(#mouth-smoothing),
+body.avatar-kind-png label:has(#head-sensitivity),
+body.avatar-kind-png label:has(#body-movement-range),
+body.avatar-kind-png label:has(#eye-sensitivity),
+body.avatar-kind-png label:has(#arm-rest-angle),
+body.avatar-kind-png label:has(#spring-bones),
+body.avatar-kind-png label:has(#mouth-only-mode),
+body.avatar-kind-png label:has(#idle-animation) { display: none; }
+
+/* Selecting PNGTuber on the home screen: it needs nothing but a microphone, so
+   the camera and the face tracking rate have no business being offered. */
+body.select-kind-png .home-settings label:has(#home-camera),
+body.select-kind-png .home-settings label:has(#home-face-fps) { display: none; }
+
+/* And once a rig is on screen, the same goes for the editor's camera controls. */
+body.avatar-kind-png .device-panel .quick-row,
+body.avatar-kind-png label:has(#face-tracking-fps),
+body.avatar-kind-png label:has(#tracking-stability),
+body.avatar-kind-png label:has(#mirror-face-tracking),
+body.avatar-kind-png label:has(#glasses-tracking-mode),
+body.avatar-kind-png label:has(#low-light),
+body.avatar-kind-png label:has(#high-light),
+body.avatar-kind-png #calibrate-tracking,
+body.avatar-kind-png #calibrate-tracking + .hint { display: none; }
+
+/* ---------- Creation flow, as its own section ---------- */
+.png-studio {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  overflow: auto;
+  background: radial-gradient(circle at 76% 6%, rgba(var(--accent-rgb), .12), transparent 34%), linear-gradient(145deg, #11151d, #0d1118);
+}
+.png-studio-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(640px, 100%);
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 24px 24px 20px;
+}
+
+.png-studio-bar { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 10px; }
+.png-studio-bar .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+.png-studio-bar strong { display: block; font-size: 19px; }
+.png-studio-bar small { color: var(--accent-text); font-size: 12px; font-weight: 700; }
+.png-close {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0 0 4px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent-text);
+  font-size: 28px;
+  line-height: 1;
+}
+.png-close:hover { background: #242c39; }
+/* Same reason: these buttons carry flex sizing, so make the hide explicit. */
+.png-studio-footer button[hidden] { display: none; }
+
+.png-progress { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.png-progress span { height: 4px; border-radius: 4px; background: #343c4b; transition: background .18s ease; }
+.png-progress span.active { background: var(--accent-hover); }
+
+.png-step { display: flex; flex: 1; flex-direction: column; gap: 4px; }
+/* An author `display` wins over the hidden attribute's UA rule, so without
+   this the inactive step stayed on screen underneath the active one. */
+.png-step[hidden] { display: none; }
+.png-step h1 { margin: 6px 0 0; font-size: 23px; }
+.png-step > p { margin: 0 0 6px; color: #b5becc; font-size: 14px; line-height: 1.6; }
+
+.png-badge {
+  align-self: flex-start;
+  margin-bottom: 8px;
+  padding: 3px 9px;
+  border: 1px solid #454f63;
+  border-radius: 99px;
+  background: #1c222e;
+  color: #97a3b7;
+  font-size: 10px;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+.png-badge-required { border-color: var(--accent-muted); background: rgba(var(--accent-rgb), .16); color: var(--accent-text); }
+
+/* Checkerboard so transparent edges are visible, which is most of the point. */
+.png-canvas {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 260px;
+  padding: 12px;
+  border: 1px solid #303846;
+  border-radius: 12px;
+  background: #0f131a repeating-conic-gradient(#171c25 0% 25%, #0f131a 0% 50%) 0 0 / 22px 22px;
+}
+/* Grid items default to min-height:auto, and a minimum wins over a maximum, so
+   max-height alone never clamped these images -- they overflowed their boxes and
+   covered the form underneath. Sizing to the box and letting object-fit do the
+   letterboxing avoids the intrinsic-size fight entirely. */
+.png-canvas { overflow: hidden; }
+.png-canvas img { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+.png-empty { color: #4f5a6d; font-size: 40px; font-weight: 300; }
+
+.png-step-actions { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-top: 12px; }
+.png-step-actions button { width: 100%; }
+
+/* The set can only be judged in motion, so the last step animates it. */
+.png-live {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  overflow: hidden;
+  margin-bottom: 14px;
+  padding: 12px;
+  border: 1px solid #303846;
+  border-radius: 12px;
+  background: #0f131a repeating-conic-gradient(#171c25 0% 25%, #0f131a 0% 50%) 0 0 / 22px 22px;
+}
+.png-live-canvas { width: 100%; height: 210px; }
+.png-live small { color: #8b97ab; font-size: 11px; }
+
+.png-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 14px; }
+.png-summary-cell { display: grid; gap: 5px; text-align: center; }
+.png-summary-box {
+  display: grid;
+  place-items: center;
+  height: 84px;
+  border: 1px solid #2a323f;
+  border-radius: 8px;
+  background: #0f131a repeating-conic-gradient(#171c25 0% 25%, #0f131a 0% 50%) 0 0 / 14px 14px;
+}
+.png-summary-box { overflow: hidden; }
+.png-summary-box img { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+.png-summary-cell small { overflow: hidden; color: #8b97ab; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The tune step is a card, matching the panels elsewhere in the app, and every
+   row is laid out explicitly: the generic `label { grid 1fr auto }` was pushing
+   the name field and the checkbox into the value column. */
+.png-tune-card {
+  display: grid;
+  gap: 2px;
+  padding: 4px 14px;
+  border: 1px solid #272e3a;
+  border-radius: 12px;
+  background: #171c25;
+}
+.png-tune-card > label { margin: 0; padding: 11px 0; border-bottom: 1px solid #222936; }
+.png-tune-card > label:last-child { border-bottom: 0; }
+
+.png-name-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
+.png-name-row input {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid #343c4b;
+  border-radius: 7px;
+  background: #11151d;
+  color: #fff;
+}
+.png-slider { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 10px; }
+.png-slider input[type="range"] { grid-column: 1 / -1; width: 100%; }
+.png-slider output { color: var(--accent-text); font-variant-numeric: tabular-nums; }
+.png-check { display: flex; align-items: center; gap: 10px; }
+.png-check input { flex: 0 0 auto; margin: 0; }
+
+.png-note {
+  margin: 14px 0 0;
+  padding: 11px 13px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 6px 6px 0;
+  background: rgba(var(--accent-rgb), .1);
+  color: #c3ccdb;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.png-studio-footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 9px;
+  margin-top: auto;
+  padding: 12px 0 0;
+  background: linear-gradient(180deg, transparent, #0f1319 38%);
+}
+.png-studio-footer button { flex: 1; width: auto; }
+.png-studio-footer .png-next { flex: 1.5; }
+
+/* ---------- Phone ---------- */
+:root[data-platform="mobile"] .png-studio {
+  position: fixed;
+  z-index: 70;
+}
+:root[data-platform="mobile"] .png-studio-shell {
+  gap: 11px;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) calc(15px + env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 12px) calc(15px + env(safe-area-inset-left, 0px));
+}
+:root[data-platform="mobile"] .png-studio-bar strong { font-size: 17px; }
+:root[data-platform="mobile"] .png-close { width: 46px; height: 46px; }
+:root[data-platform="mobile"] .png-step h1 { font-size: 20px; }
+:root[data-platform="mobile"] .png-step > p { font-size: 13px; }
+:root[data-platform="mobile"] .png-canvas { min-height: 180px; }
+:root[data-platform="mobile"] .png-step-actions { grid-template-columns: 1fr; }
+:root[data-platform="mobile"] .png-step-actions button,
+:root[data-platform="mobile"] .png-studio-footer button { min-height: 50px; }
+
+/* Two rows of two: four across is unreadable at phone width. */
+:root[data-platform="mobile"] .png-summary { grid-template-columns: 1fr 1fr; gap: 7px; }
+:root[data-platform="mobile"] .png-summary-box { height: 74px; }
+:root[data-platform="mobile"] .png-summary-cell small { font-size: 9px; white-space: normal; }
+
+:root[data-platform="mobile"] .png-live { padding: 9px; }
+:root[data-platform="mobile"] .png-live-canvas { height: 150px; }
+
+:root[data-platform="mobile"] .png-tune-card { padding: 4px 13px; border-radius: 14px; }
+:root[data-platform="mobile"] .png-tune-card > label { padding: 12px 0; }
+:root[data-platform="mobile"] .png-name-row input { min-height: 46px; font-size: 16px; }
+:root[data-platform="mobile"] .png-check { min-height: 46px; }
+
+/* The module's panel lives in the bottom sheet, so its rows need thumbs too. */
+:root[data-platform="mobile"] .png-panel > button { min-height: var(--m-tap); }
+:root[data-platform="mobile"] .png-panel input[type="range"] { height: 34px; }
+
+/* The licence notice becomes a sheet rather than a small centred card. */
+:root[data-platform="mobile"] .notice-modal { padding: 0; place-items: end stretch; }
+:root[data-platform="mobile"] .notice-dialog {
+  width: 100%;
+  padding: 20px 16px calc(env(safe-area-inset-bottom, 0px) + 18px);
+  border: 0;
+  border-top: 1px solid #3c4658;
+  border-radius: 18px 18px 0 0;
+}
+:root[data-platform="mobile"] .notice-dialog button { min-height: 50px; }
+
+/* The level meter is the only feedback the microphone has, so give it presence. */
+:root[data-platform="mobile"] .mic-meter { height: 10px; }
+
+/* Nothing to lock or rotate on a sprite, so that HUD button goes away. */
+:root[data-platform="mobile"] body.avatar-kind-png .m-lock-button { display: none; }

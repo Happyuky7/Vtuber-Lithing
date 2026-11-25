@@ -1,0 +1,66 @@
+[package]
+name = "vtuber-lithing"
+version = "1.0.0"
+description = "Lightweight 3D VTuber tracking application"
+authors = ["Happyuky7"]
+edition = "2021"
+
+[lib]
+name = "vtuber_lithing_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+default = ["native-tracking"]
+# Native face and hand tracking (Beta, desktop only): the lithing-tauri-plugin crate of
+# Lithing Native Tracking (https://github.com/Happyuky7/lithing-native-tracking-rs).
+# Its ONNX models: set LITHING_MODELS_DIR to the unpacked models zip of that release
+# (without them the app uses the web tracker).
+native-tracking = ["dep:tauri-plugin-lithing-tracking"]
+# The owner's own extensions from the git-ignored personal/extensions folder, in a release
+# build: only `pnpm tauri streaming` turns it on (debug builds load that folder anyway).
+# Never enable it for a build that is shipped.
+personal = []
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+base64 = "0.22"
+# Native HTTP for extensions (api.network): rustls + ring + webpki roots, so it builds
+# the same way on desktop and Android with no system TLS library.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+url = "2"
+# Update signatures and the emergency key's notices (app_updates.rs), desktop and Android.
+minisign-verify = "0.2"
+
+# Phone link: the LAN signalling server that lets the Android app act as a
+# camera for the desktop app. Desktop only; the phone is the client.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tokio = { version = "1", features = ["net", "sync", "time", "macros"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+if-addrs = "0.15"
+getrandom = "0.4"
+# Global hotkeys for extensions (api.hotkeys). 2.4 requires tauri 2.12.
+tauri-plugin-global-shortcut = "~2.3.2"
+# Self-update (app_updates.rs). 2.13 requires tauri 2.12.
+tauri-plugin-updater = "~2.12"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Memory", "Win32_Security"] }
+# Native tracking (feature `native-tracking`): ONNX Runtime on DirectML or the CPU.
+tauri-plugin-lithing-tracking = { git = "https://github.com/Happyuky7/lithing-native-tracking-rs", tag = "v0.1.0", optional = true, default-features = false, features = ["camera", "directml"] }
+
+# Native tracking on Linux: CPU only (DirectML is Windows-only; CUDA is opt-in in the plugin).
+# ONNX Runtime is Microsoft's libonnxruntime.so, loaded at run time from the resources
+# (Dockerfile.linux fetches it, build.rs stages it, tauri.linux.conf.json bundles it):
+# the static build `ort` downloads needs glibc 2.38, too new for the distributions we support.
+[target.'cfg(target_os = "linux")'.dependencies]
+tauri-plugin-lithing-tracking = { git = "https://github.com/Happyuky7/lithing-native-tracking-rs", tag = "v0.1.0", optional = true, default-features = false, features = ["camera", "load-dynamic"] }
+
