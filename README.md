@@ -45,6 +45,25 @@ The Windows installer is not code-signed yet, so SmartScreen may show an "unknow
 
 **Linux status: preview.** The Linux packages are built and run, but get less testing than Windows. The native tracking engine (Beta) is included and runs on the CPU (DirectML GPU acceleration is Windows-only). The virtual camera is Windows-only.
 
+## Screenshots
+
+<p align="center">
+  <img src=".github/assets/screenshots/avatar-studio.png" alt="Avatar studio: expressions, tracking and avatar settings next to the avatar" width="100%" />
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/assets/screenshots/home.png" alt="Home screen with saved avatar profiles" /><br /><sub>Home: profiles for each avatar, camera, microphone and performance</sub></td>
+    <td width="50%"><img src=".github/assets/screenshots/stream-mode.png" alt="Stream mode with a transparent background" /><br /><sub>Stream mode: transparent background for OBS Window Capture</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src=".github/assets/screenshots/stream-settings.png" alt="Stream and OBS settings" /><br /><sub>Stream / OBS settings: alpha or chroma background</sub></td>
+    <td width="50%"><img src=".github/assets/screenshots/android.png" alt="The Android app" /><br /><sub>The Android app</sub></td>
+  </tr>
+</table>
+
+<sub>Avatar in the screenshots: original 3D model 「響狐リク」(Liqu) © 2018 ラクリハウス ([BOOTH](https://kar.booth.pm/items/1148939)), #Liqu_vrc. It is not included with the app, and its creator is not affiliated with Vtuber-Lithing.</sub>
+
 ## Features
 
 - **VRM 0.x and 1.0 avatars** with per-avatar profiles, thumbnails, framing, lighting and shortcuts.
