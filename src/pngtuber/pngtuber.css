@@ -1,17 +1,21 @@
 /* The sprite canvas sits above the 3D one; only one of them ever draws. */
 #pngtuber-canvas {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
   z-index: 3;
 }
-body.pngtuber-active #canvas-host > canvas:not(#pngtuber-canvas) { display: none; }
+/* !important: three.js sets display: block inline on its canvas. */
+body.pngtuber-active #canvas-host > canvas:not(#pngtuber-canvas) { display: none !important; }
 
 /* ---------- The module's own environment ----------
    PNGTuber shares the stage, the tracking and the microphone with the 3D path,
    but nothing that describes a mesh in a lit scene. Those panels step aside
    while a sprite set is on screen rather than sitting there doing nothing. */
 .png-panel { display: none; padding: 12px 0; border-top: 1px solid #2a303c; }
-.png-panel h3 { margin: 0 0 9px; font-size: 14px; }
+.png-panel h3 { margin: 0 0 9px; font-size: calc(14px * var(--text-scale, 1)); }
 .png-panel > button { width: 100%; margin-bottom: 4px; }
 /* The sidebar tabs hide panels with the hidden attribute, so this must not
    outrank it or the panel would show on every tab. */
@@ -47,7 +51,9 @@ body.select-kind-png .home-settings label:has(#home-camera),
 body.select-kind-png .home-settings label:has(#home-face-fps) { display: none; }
 
 /* And once a rig is on screen, the same goes for the editor's camera controls. */
-body.avatar-kind-png .device-panel .quick-row,
+/* Only the camera rows: the microphone row sits in the same panel and is the one a sprite needs. */
+body.avatar-kind-png .device-panel .quick-row:has(#camera),
+body.avatar-kind-png .device-panel .camera-mode-row,
 body.avatar-kind-png label:has(#face-tracking-fps),
 body.avatar-kind-png label:has(#tracking-stability),
 body.avatar-kind-png label:has(#mirror-face-tracking),
@@ -77,8 +83,8 @@ body.avatar-kind-png #calibrate-tracking + .hint { display: none; }
 
 .png-studio-bar { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 10px; }
 .png-studio-bar .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
-.png-studio-bar strong { display: block; font-size: 19px; }
-.png-studio-bar small { color: var(--accent-text); font-size: 12px; font-weight: 700; }
+.png-studio-bar strong { display: block; font-size: calc(19px * var(--text-scale, 1)); }
+.png-studio-bar small { color: var(--accent-text); font-size: calc(12px * var(--text-scale, 1)); font-weight: 700; }
 .png-close {
   display: grid;
   place-items: center;
@@ -88,7 +94,7 @@ body.avatar-kind-png #calibrate-tracking + .hint { display: none; }
   border-color: transparent;
   background: transparent;
   color: var(--accent-text);
-  font-size: 28px;
+  font-size: calc(28px * var(--text-scale, 1));
   line-height: 1;
 }
 .png-close:hover { background: #242c39; }
@@ -103,8 +109,8 @@ body.avatar-kind-png #calibrate-tracking + .hint { display: none; }
 /* An author `display` wins over the hidden attribute's UA rule, so without
    this the inactive step stayed on screen underneath the active one. */
 .png-step[hidden] { display: none; }
-.png-step h1 { margin: 6px 0 0; font-size: 23px; }
-.png-step > p { margin: 0 0 6px; color: #b5becc; font-size: 14px; line-height: 1.6; }
+.png-step h1 { margin: 6px 0 0; font-size: calc(23px * var(--text-scale, 1)); }
+.png-step > p { margin: 0 0 6px; color: #b5becc; font-size: calc(14px * var(--text-scale, 1)); line-height: 1.6; }
 
 .png-badge {
   align-self: flex-start;
@@ -114,7 +120,7 @@ body.avatar-kind-png #calibrate-tracking + .hint { display: none; }
   border-radius: 99px;
   background: #1c222e;
   color: #97a3b7;
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale, 1));
   letter-spacing: .05em;
   text-transform: uppercase;
 }
@@ -137,7 +143,7 @@ body.avatar-kind-png #calibrate-tracking + .hint { display: none; }
    letterboxing avoids the intrinsic-size fight entirely. */
 .png-canvas { overflow: hidden; }
 .png-canvas img { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
-.png-empty { color: #4f5a6d; font-size: 40px; font-weight: 300; }
+.png-empty { color: #4f5a6d; font-size: calc(40px * var(--text-scale, 1)); font-weight: 300; }
 
 .png-step-actions { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-top: 12px; }
 .png-step-actions button { width: 100%; }
@@ -155,7 +161,7 @@ body.avatar-kind-png #calibrate-tracking + .hint { display: none; }
   background: #0f131a repeating-conic-gradient(#171c25 0% 25%, #0f131a 0% 50%) 0 0 / 22px 22px;
 }
 .png-live-canvas { width: 100%; height: 210px; }
-.png-live small { color: #8b97ab; font-size: 11px; }
+.png-live small { color: #8b97ab; font-size: calc(11px * var(--text-scale, 1)); }
 
 .png-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 14px; }
 .png-summary-cell { display: grid; gap: 5px; text-align: center; }
@@ -169,7 +175,7 @@ body.avatar-kind-png #calibrate-tracking + .hint { display: none; }
 }
 .png-summary-box { overflow: hidden; }
 .png-summary-box img { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
-.png-summary-cell small { overflow: hidden; color: #8b97ab; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.png-summary-cell small { overflow: hidden; color: #8b97ab; font-size: calc(10px * var(--text-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
 
 /* The tune step is a card, matching the panels elsewhere in the app, and every
    row is laid out explicitly: the generic `label { grid 1fr auto }` was pushing
@@ -207,7 +213,7 @@ body.avatar-kind-png #calibrate-tracking + .hint { display: none; }
   border-radius: 0 6px 6px 0;
   background: rgba(var(--accent-rgb), .1);
   color: #c3ccdb;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   line-height: 1.55;
 }
 
@@ -232,10 +238,10 @@ body.avatar-kind-png #calibrate-tracking + .hint { display: none; }
   gap: 11px;
   padding: calc(env(safe-area-inset-top, 0px) + 12px) calc(15px + env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 12px) calc(15px + env(safe-area-inset-left, 0px));
 }
-:root[data-platform="mobile"] .png-studio-bar strong { font-size: 17px; }
+:root[data-platform="mobile"] .png-studio-bar strong { font-size: calc(17px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .png-close { width: 46px; height: 46px; }
-:root[data-platform="mobile"] .png-step h1 { font-size: 20px; }
-:root[data-platform="mobile"] .png-step > p { font-size: 13px; }
+:root[data-platform="mobile"] .png-step h1 { font-size: calc(20px * var(--text-scale, 1)); }
+:root[data-platform="mobile"] .png-step > p { font-size: calc(13px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .png-canvas { min-height: 180px; }
 :root[data-platform="mobile"] .png-step-actions { grid-template-columns: 1fr; }
 :root[data-platform="mobile"] .png-step-actions button,
@@ -244,14 +250,14 @@ body.avatar-kind-png #calibrate-tracking + .hint { display: none; }
 /* Two rows of two: four across is unreadable at phone width. */
 :root[data-platform="mobile"] .png-summary { grid-template-columns: 1fr 1fr; gap: 7px; }
 :root[data-platform="mobile"] .png-summary-box { height: 74px; }
-:root[data-platform="mobile"] .png-summary-cell small { font-size: 9px; white-space: normal; }
+:root[data-platform="mobile"] .png-summary-cell small { font-size: calc(9px * var(--text-scale, 1)); white-space: normal; }
 
 :root[data-platform="mobile"] .png-live { padding: 9px; }
 :root[data-platform="mobile"] .png-live-canvas { height: 150px; }
 
 :root[data-platform="mobile"] .png-tune-card { padding: 4px 13px; border-radius: 14px; }
 :root[data-platform="mobile"] .png-tune-card > label { padding: 12px 0; }
-:root[data-platform="mobile"] .png-name-row input { min-height: 46px; font-size: 16px; }
+:root[data-platform="mobile"] .png-name-row input { min-height: 46px; font-size: calc(16px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .png-check { min-height: 46px; }
 
 /* The module's panel lives in the bottom sheet, so its rows need thumbs too. */
@@ -274,3 +280,27 @@ body.avatar-kind-png #calibrate-tracking + .hint { display: none; }
 
 /* Nothing to lock or rotate on a sprite, so that HUD button goes away. */
 :root[data-platform="mobile"] body.avatar-kind-png .m-lock-button { display: none; }
+
+/* ---------- A sprite needs a microphone, a blink and a stage ----------
+   With no camera (its row is hidden above), everything that reads the face has
+   nothing to work with: calibration profiles, eye and gaze calibration, eye
+   openness, the advanced and experimental tracking engines, and VRChat OSC, which
+   sends face blendshapes. Expressions and 3D modules do not apply to a sprite.
+   What stays: the microphone (device, permission, sensitivity, level meter), the
+   PNGTuber panel (size, voice threshold, blink, position) and Stream. */
+body.avatar-kind-png [data-sidebar-tab="expressions"],
+body.avatar-kind-png [data-sidebar-tab="modules"],
+body.avatar-kind-png [data-sidebar-tab="debug"],
+body.avatar-kind-png .m-nav-item[data-nav-tab="debug"],
+body.avatar-kind-png .m-nav-item:is([data-nav-tab="expressions"], [data-nav-tab="modules"]),
+body.avatar-kind-png #camera-mode-hint,
+body.avatar-kind-png details[data-panel="tracking"]:not(:has(#mouth-only-mode)),
+body.avatar-kind-png details:has(#mouth-only-mode) > :not(summary):not(label:has(#microphone-sensitivity)):not(#mic-meter),
+body.avatar-kind-png details:has(#vrchat-osc-enabled),
+body.avatar-kind-png .hud :is(#hud-calibrate, #hud-reset, #hud-center),
+body.avatar-kind-png .hud .metrics span:is(:has(#hand-count), :has(#tracking-fps)) { display: none !important; }
+/* The face tracking section holds only the microphone now, and says so. */
+body.avatar-kind-png .sidebar summary[data-png-title] { font-size: 0 !important; }
+body.avatar-kind-png .sidebar summary[data-png-title]::before { content: attr(data-png-title); font-size: calc(11.5px * var(--text-scale, 1)); }
+/* Tracking (the microphone), Avatar and Stream: the Debug tab only shows camera, hands and face. */
+body.avatar-kind-png .sidebar-tabs { grid-template-columns: repeat(3, 1fr); }

@@ -1,4 +1,5 @@
 import type { Translate } from '../locales';
+import { icon } from '../app/icons';
 
 /**
  * Touch controls for the avatar.
@@ -81,10 +82,14 @@ export function installTouchControls(root: HTMLElement, t: Translate): TouchCont
     lockButton.type = 'button';
     lockButton.className = 'm-lock-button';
     lockButton.title = t('lockAvatar');
-    lockButton.textContent = '🔓';
+    lockButton.setAttribute('aria-label', t('lockAvatar'));
+    lockButton.setAttribute('aria-pressed', 'false');
+    lockButton.innerHTML = icon('unlock');
     on(lockButton, 'click', () => {
       locked = !locked;
-      lockButton!.textContent = locked ? '🔒' : '🔓';
+      lockButton!.innerHTML = icon(locked ? 'lock' : 'unlock');
+      lockButton!.setAttribute('aria-pressed', String(locked));
+      lockButton!.setAttribute('aria-label', locked ? t('unlockAvatar') : t('lockAvatar'));
       lockButton!.classList.toggle('m-locked', locked);
       lockButton!.title = locked ? t('unlockAvatar') : t('lockAvatar');
       document.body.classList.toggle('m-transform-locked', locked);

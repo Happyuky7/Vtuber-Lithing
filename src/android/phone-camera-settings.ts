@@ -11,14 +11,15 @@ import {
  * both stay in step.
  */
 export function installPhoneCameraSettings(root: HTMLElement, t: Translate, openPage: () => void): (() => void) | undefined {
-  const column = root.querySelector<HTMLElement>('#settings-modal .settings-columns > div');
+  // Its own category on the phone (mobile-settings.ts); the first pane is the fallback.
+  const column = root.querySelector<HTMLElement>('#settings-pane-m-phone') ?? root.querySelector<HTMLElement>('#settings-modal .settings-columns > div');
   if (!column) return undefined;
 
   const group = document.createElement('section');
   group.className = 'm-group m-phone-cam-settings';
   group.id = 'phone-camera-settings';
   group.innerHTML = `
-    <h2>${t('phoneCamEntry')}</h2>
+    <h2 class="settings-pane-dup">${t('phoneCamEntry')}</h2>
     <p class="hint">${t('phoneSettingsPhoneIntro')}</p>
     <div class="m-row m-phone-cam-saved"><span>${t('phoneSettingsSavedPc')}</span><span class="m-phone-cam-saved-value"><code></code><button type="button" class="m-phone-cam-forget">${t('phoneSettingsForget')}</button></span></div>
     <div class="m-row"><span>${t('phoneSettingsDefaultLens')}</span>
@@ -33,10 +34,9 @@ export function installPhoneCameraSettings(root: HTMLElement, t: Translate, open
     <p class="hint">${t('phoneSettingsAutoReconnectHint')}</p>
     <label class="check m-row"><input type="checkbox" data-phone-cam="keepAwake" /> ${t('phoneSettingsKeepAwake')}</label>
     <button type="button" class="primary m-phone-cam-open">${t('phoneSettingsOpen')}</button>`;
-  // Right after the Application card: it is a feature, not a hardware detail.
-  const application = column.querySelector(':scope > .m-group');
+  const application = column.id === 'settings-pane-m-phone' ? null : column.querySelector(':scope > .m-group');
   if (application) application.after(group);
-  else column.prepend(group);
+  else column.append(group);
 
   const saved = group.querySelector<HTMLElement>('.m-phone-cam-saved-value code')!;
   const forget = group.querySelector<HTMLButtonElement>('.m-phone-cam-forget')!;

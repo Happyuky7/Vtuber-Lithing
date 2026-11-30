@@ -24,21 +24,21 @@ body.home-mode .sdk-overlay-layer, body.preview-mode .sdk-overlay-layer { displa
 
 .sdk-modal { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; overflow: auto; padding: 24px; background: rgba(5,7,11,.86); backdrop-filter: blur(8px); }
 .sdk-modal-dialog { width: min(560px, 100%); max-height: calc(100vh - 48px); overflow: auto; padding: 24px; border: 1px solid #3c4658; border-radius: 12px; background: #181d27; box-shadow: 0 22px 70px rgba(0,0,0,.5); }
-.sdk-modal-badge { display: inline-block; margin-bottom: 10px; padding: 3px 9px; border-radius: 99px; background: rgba(var(--accent-rgb), .2); color: var(--accent-text); font-size: 12px; font-weight: 700; letter-spacing: .04em; }
-.sdk-modal-dialog h1 { margin: 0 0 12px; font-size: 20px; }
-.sdk-modal-dialog h2 { margin: 16px 0 6px; color: #dbe2ee; font-size: 13px; }
-.sdk-modal-dialog p, .sdk-modal-dialog li { color: #b5becc; font-size: 14px; line-height: 1.55; }
+.sdk-modal-badge { display: inline-block; margin-bottom: 10px; padding: 3px 9px; border-radius: 99px; background: rgba(var(--accent-rgb), .2); color: var(--accent-text); font-size: calc(12px * var(--text-scale, 1)); font-weight: 700; letter-spacing: .04em; }
+.sdk-modal-dialog h1 { margin: 0 0 12px; font-size: calc(20px * var(--text-scale, 1)); }
+.sdk-modal-dialog h2 { margin: 16px 0 6px; color: #dbe2ee; font-size: calc(13px * var(--text-scale, 1)); }
+.sdk-modal-dialog p, .sdk-modal-dialog li { color: #b5becc; font-size: calc(14px * var(--text-scale, 1)); line-height: 1.55; }
 .sdk-modal-dialog p { margin: 0 0 10px; }
 .sdk-modal-dialog ul { margin: 0 0 12px; padding-left: 20px; }
-.sdk-modal-dialog code { padding: 1px 5px; border-radius: 4px; background: #10141b; color: #c9d4e7; font-size: 12px; }
-.sdk-modal-check { margin: 10px 0; font-size: 14px; }
+.sdk-modal-dialog code { padding: 1px 5px; border-radius: 4px; background: #10141b; color: #c9d4e7; font-size: calc(12px * var(--text-scale, 1)); }
+.sdk-modal-check { margin: 10px 0; font-size: calc(14px * var(--text-scale, 1)); }
 .sdk-modal-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 .sdk-modal-actions button { flex: 1 1 140px; width: auto; margin: 0; }
 .sdk-modal-actions button.primary:disabled { opacity: .45; cursor: not-allowed; }
 button.sdk-danger { border-color: #9a3b3b; background: #3a1d22; color: #ffd0d0; }
 button.sdk-danger:hover { background: #4a242a; }
 .sdk-modal-dialog .sdk-permission-list { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 8px; padding: 0; list-style: none; }
-.sdk-modal-dialog .sdk-permission-list li { padding: 3px 7px; border-radius: 5px; background: #222937; color: #c9d4e7; font-size: 12px; }
+.sdk-modal-dialog .sdk-permission-list li { padding: 3px 7px; border-radius: 5px; background: #222937; color: #c9d4e7; font-size: calc(12px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .sdk-modal { padding: 12px; place-items: end center; }
 :root[data-platform="mobile"] .sdk-modal-dialog { max-height: calc(100vh - 24px); padding: 20px 18px calc(18px + env(safe-area-inset-bottom, 0px)); }
 :root[data-platform="mobile"] .sdk-modal-actions button { min-height: 46px; }

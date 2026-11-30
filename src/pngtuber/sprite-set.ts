@@ -66,13 +66,28 @@ export function deleteConfig(configId: string): void {
 
 export type SpriteImages = Partial<Record<SpriteSlot, HTMLImageElement>>;
 
-function loadImage(url: string): Promise<HTMLImageElement> {
+function decodeImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
     image.addEventListener('load', () => resolve(image));
-    image.addEventListener('error', () => reject(new Error(`Could not load ${url}`)));
-    image.src = url;
+    image.addEventListener('error', () => reject(new Error(`Could not load ${src}`)));
+    image.src = src;
   });
+}
+
+/**
+ * An image straight from the asset protocol is cross-origin to the page, so a canvas it is drawn
+ * on is tainted and the profile thumbnail (toDataURL) throws. Read through a same-origin blob
+ * first; where the bytes cannot be fetched, the plain URL still shows the sprite.
+ */
+async function loadImage(url: string): Promise<HTMLImageElement> {
+  if (!url.startsWith('data:') && !url.startsWith('blob:')) {
+    try {
+      const response = await fetch(url);
+      if (response.ok) return await decodeImage(URL.createObjectURL(await response.blob()));
+    } catch { /* fall back to the URL itself */ }
+  }
+  return decodeImage(url);
 }
 
 /**

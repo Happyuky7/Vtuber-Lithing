@@ -1,6 +1,6 @@
 [package]
 name = "vtuber-lithing"
-version = "1.0.0"
+version = "1.1.0"
 description = "Lightweight 3D VTuber tracking application"
 authors = ["Happyuky7"]
 edition = "2021"
@@ -11,10 +11,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
 default = ["native-tracking"]
-# Native face and hand tracking (Beta, desktop only): the lithing-tauri-plugin crate of
-# Lithing Native Tracking (https://github.com/Happyuky7/lithing-native-tracking-rs).
-# Its ONNX models: set LITHING_MODELS_DIR to the unpacked models zip of that release
-# (without them the app uses the web tracker).
+# Native face and hand tracking (Beta; Windows, Linux and Android): the lithing-tracking Tauri plugin
+# from the sibling vtuber-lithing-rust-native checkout. Cargo reads a path dependency's
+# manifest even when the feature is off, so that folder must exist to build at all; a
+# checkout without it (the public release export) needs the crates vendored or this
+# dependency removed. See vtuber-lithing-rust-native/INTEGRATION.md.
 native-tracking = ["dep:tauri-plugin-lithing-tracking"]
 # The owner's own extensions from the git-ignored personal/extensions folder, in a release
 # build: only `pnpm tauri streaming` turns it on (debug builds load that folder anyway).
@@ -63,4 +64,10 @@ tauri-plugin-lithing-tracking = { git = "https://github.com/Happyuky7/lithing-na
 # the static build `ort` downloads needs glibc 2.38, too new for the distributions we support.
 [target.'cfg(target_os = "linux")'.dependencies]
 tauri-plugin-lithing-tracking = { git = "https://github.com/Happyuky7/lithing-native-tracking-rs", tag = "v0.1.0", optional = true, default-features = false, features = ["camera", "load-dynamic"] }
+
+# Native tracking on Android: ONNX Runtime linked statically (the build `ort` downloads for
+# Android, with NNAPI; it needs libc++_shared.so, which build.rs puts into jniLibs). The
+# camera is Camera2 in the plugin's Kotlin half; the models ship as APK assets.
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-lithing-tracking = { git = "https://github.com/Happyuky7/lithing-native-tracking-rs", tag = "v0.1.0", optional = true, default-features = false, features = ["nnapi"] }
 

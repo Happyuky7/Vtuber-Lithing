@@ -1,5 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "native-runtime/models/*": "models/",
+      "native-runtime/THIRD-PARTY-NATIVE-TRACKING.txt": "THIRD-PARTY-NATIVE-TRACKING.txt"
+    }
+  },
   "app": {
     "security": {
       "assetProtocol": {

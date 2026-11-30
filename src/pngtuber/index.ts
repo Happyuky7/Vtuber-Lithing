@@ -71,16 +71,6 @@ export function initPngTuber(root: HTMLElement, deps: PngTuberDeps): PngTuberMod
     panel.offsetY.value = String(config.options.offsetY);
   };
 
-  // Dragging on the stage is the primary way to place it; the sliders follow.
-  stage.setMoveListener((offsetX, offsetY) => {
-    config.options.offsetX = offsetX;
-    config.options.offsetY = offsetY;
-    if (panel) {
-      panel.offsetX.value = String(offsetX);
-      panel.offsetY.value = String(offsetY);
-    }
-    persist();
-  });
 
   const persist = () => {
     if (configId) saveConfig(configId, config);
@@ -231,7 +221,6 @@ function buildPanel(sidebar: HTMLElement | null, t: Translate): Panel | undefine
     <label>${t('positionX')} <input class="png-panel-x" type="range" min="-1" max="1" step="0.005" /></label>
     <label>${t('positionY')} <input class="png-panel-y" type="range" min="-1" max="1" step="0.005" /></label>
     <button type="button" class="secondary png-panel-center">${t('pngRecenter')}</button>
-    <p class="hint">${t('pngMoveHint')}</p>
     <p class="hint">${t('pngPanelHint')}</p>`;
 
   // Ahead of the 3D panels, which step aside while a sprite set is on screen.

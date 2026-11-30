@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.1.0
+
+### New
+
+- **Update channels**: **Settings → Updates → Channel** chooses **Stable** or **Beta**. Beta also offers pre-releases (such as 1.1.0-beta.1) and always takes the newer of the two.
+- **Calibration profiles**: save the tracking calibration per situation (day, night, glasses…) and switch in one click. A built-in **Default** profile is always there.
+- **VRMA animations**: import `.vrma` clips per avatar and play them over tracking from a hotkey. Extensions can play them too (SDK 1.1.0).
+- **VRChat (OSC, Beta)**: **Editor → Stream → VRChat (OSC)** sends your webcam face tracking to VRChat on desktop as VRCFaceTracking parameters, without a headset or VRCFaceTracking.
+  - With VRChat on the same PC, the app reads the worn avatar's own OSC config and sends exactly what it uses: float and binary parameters, VRCFury's renamed copies, and the eye/lip tracking switches face tracking avatars need. The worn avatar is found in VRChat's log and named in the status line.
+  - An avatar without face tracking parameters gets a warning (nothing on it would move).
+- **Android native tracking engine (Beta)**: face and hand tracking run natively on the phone, with the web tracker as fallback.
+- **Accessibility**: a new **Settings → Accessibility** page with reduced motion and a global **Text size** (on Android it can follow the system).
+- **Settings → About**: license, credits, third-party notices, links, stores and support. **Report a problem** opens the website's report page.
+
+### Design
+
+- Desktop: Settings in categories with a sidebar, styled drop-down lists (language flags, colour swatches), filled slider tracks, tooltips on icon buttons, HUD keycaps, a new tutorial, the Stream tab and the VTube Studio screen in the same design.
+- Android: a native app structure with a bottom navigation bar, settings pages, line icons, touch feedback, a smoother bottom sheet, dark system bars and edge-to-edge layout. Sliders no longer move while scrolling, and PC-only options are hidden.
+- **Center** straightens and re-centres the avatar and keeps the zoom.
+- Long names in drop-downs (a microphone such as "Voicemeeter Out B1 (VB-Audio …)") end in an ellipsis instead of running past the panel.
+
+### Tracking
+
+- Eyes: a smile or a look to the side no longer reads as a wink; real winks work again in a dim room with glasses; looking down no longer reads as both eyes closing.
+- Hands: no more phantom hands in a dim room; a real hand is picked up even when a dim camera delivers few frames. The Debug tab says why a hand is ignored.
+- The native engine (desktop and Android) has the same eye and hand fixes, and its low light filter keeps the camera's proportions.
+- The microphone mouth runs in real time, so a phone at 30 FPS opens the mouth as much as a PC at 60.
+
+### PNGTuber
+
+- Profiles are saved on desktop again (the thumbnail of a sprite failed before the save).
+- The microphone selector is back, and changing it restarts the microphone.
+- Only the settings a sprite uses are shown; no Debug tab.
+- The sprite is placed with the position sliders only; it can no longer be dragged by accident, also while streaming.
+- Android: a recording now shows the PNGTuber's picture.
+- Switching from a VRM preview to a PNGTuber no longer shows both.
+
+### Android
+
+- The app asks for the microphone permission itself the first time the microphone mouth, a PNGTuber or a recording with sound needs it.
+
 ## 1.0.0
 
 First stable release of Vtuber-Lithing.

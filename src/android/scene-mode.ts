@@ -1,5 +1,6 @@
 interface WakeLockSentinelLike { released: boolean; release(): Promise<void>; }
 
+import { ensureMicrophonePermission } from '../app/android-microphone';
 import { PublicFileWriter } from './public-storage';
 import { setAppState } from '../app/host-state';
 
@@ -205,6 +206,7 @@ export async function startSceneRecording(options: SceneRecordingOptions): Promi
   let audioStream: MediaStream | undefined;
   if (options.withAudio) {
     try {
+      await ensureMicrophonePermission();
       audioStream = await navigator.mediaDevices.getUserMedia({
         audio: options.microphoneId ? { deviceId: { exact: options.microphoneId } } : true
       });

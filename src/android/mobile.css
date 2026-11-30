@@ -29,7 +29,7 @@
 /* 16px keeps Android from zooming the viewport when a field takes focus. */
 :root[data-platform="mobile"] input,
 :root[data-platform="mobile"] select,
-:root[data-platform="mobile"] textarea { font-size: 16px; }
+:root[data-platform="mobile"] textarea { font-size: calc(16px * var(--text-scale, 1)); }
 
 :root[data-platform="mobile"] #app { display: block; height: 100dvh; overflow: hidden; }
 :root[data-platform="mobile"] .stage { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -57,7 +57,7 @@
   flex: 1;
   overflow: hidden;
   color: #e9edf5;
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale, 1));
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -68,9 +68,9 @@
   min-width: var(--m-tap);
   min-height: var(--m-tap);
   padding: 0;
-  font-size: 17px;
+  font-size: calc(17px * var(--text-scale, 1));
 }
-:root[data-platform="mobile"] .m-appbar .save-state { margin: 0; padding: 4px 8px; font-size: 11px; }
+:root[data-platform="mobile"] .m-appbar .save-state { margin: 0; padding: 4px 8px; font-size: calc(11px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] body.stream-mode .m-appbar { display: none; }
 
 /* ---------- Overflow menu ---------- */
@@ -120,7 +120,7 @@
   border-radius: 9px;
   background: transparent;
   color: #e3e8f2;
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale, 1));
   text-align: left;
 }
 :root[data-platform="mobile"] .m-menu-item:active { background: var(--accent-deep); }
@@ -132,7 +132,7 @@
   right: calc(8px + var(--m-safe-right));
   gap: 6px;
 }
-:root[data-platform="mobile"] .metrics span { font-size: 10px; }
+:root[data-platform="mobile"] .metrics span { font-size: calc(10px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .hud-actions button { min-width: 40px; min-height: 40px; }
 
 /* ---------- PC-only features ----------
@@ -145,16 +145,16 @@
 :root[data-platform="mobile"] .m-menu-separator {
   padding: 10px 12px 4px;
   color: #7f8b9f;
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale, 1));
   letter-spacing: .07em;
   text-transform: uppercase;
 }
 :root[data-platform="mobile"] .m-menu-choice { display: flex; align-items: center; justify-content: space-between; }
 :root[data-platform="mobile"] .m-menu-checked { color: var(--accent-text); }
-:root[data-platform="mobile"] .m-menu-checked::after { content: '✓'; font-size: 14px; }
+:root[data-platform="mobile"] .m-menu-checked::after { content: '✓'; font-size: calc(14px * var(--text-scale, 1)); }
 
 /* ---------- Transform lock ---------- */
-:root[data-platform="mobile"] .m-lock-button { min-width: 40px; min-height: 40px; font-size: 15px; }
+:root[data-platform="mobile"] .m-lock-button { min-width: 40px; min-height: 40px; font-size: calc(15px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .m-lock-button.m-locked { border-color: var(--accent-hover); background: var(--accent-deep); }
 :root[data-platform="mobile"] body.m-transform-locked #avatar-canvas { cursor: default !important; }
 
@@ -232,7 +232,7 @@
 :root[data-platform="mobile"] .m-sheet .editor-actions { grid-template-columns: 1fr 1fr; gap: 8px; }
 :root[data-platform="mobile"] .m-sheet .editor-actions .primary { grid-column: 1 / -1; }
 :root[data-platform="mobile"] .m-sheet details { padding: 14px 0; }
-:root[data-platform="mobile"] .m-sheet summary { min-height: var(--m-tap); display: flex; align-items: center; font-size: 13px; }
+:root[data-platform="mobile"] .m-sheet summary { min-height: var(--m-tap); display: flex; align-items: center; font-size: calc(13px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .m-sheet summary::after { margin-left: auto; float: none; }
 
 /* ---------- Bottom navigation ---------- */
@@ -260,7 +260,7 @@
   border-radius: 0;
   background: transparent;
   color: #8b97ab;
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale, 1));
   line-height: 1.1;
 }
 :root[data-platform="mobile"] .m-nav-item svg {
@@ -287,7 +287,6 @@
 :root[data-platform="mobile"] .m-nav-item:active svg { transform: scale(.88); }
 :root[data-platform="mobile"] .m-nav-item svg { transition: transform .12s ease; }
 :root[data-platform="mobile"] .profile-open:active,
-:root[data-platform="mobile"] .m-link-grid a:active,
 :root[data-platform="mobile"] .avatar-type-switch button:not(:disabled):active { background: #232b38; }
 :root[data-platform="mobile"] .home-actions .primary:active { background: var(--accent-deep); }
 :root[data-platform="mobile"] .m-sheet button:not(:disabled):active { filter: brightness(1.25); }
@@ -338,7 +337,7 @@
   min-height: var(--m-tap);
   margin: 0;
   padding: 7px 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale, 1));
 }
 :root[data-platform="mobile"] .m-row > select { width: auto; max-width: 56%; }
 :root[data-platform="mobile"] label.check.m-row { flex-direction: row-reverse; justify-content: flex-end; }
@@ -350,7 +349,7 @@
   gap: 4px 10px;
   margin: 0;
   padding: 9px 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale, 1));
 }
 :root[data-platform="mobile"] .m-row-stack input[type="range"] { grid-column: 1 / -1; width: 100%; }
 :root[data-platform="mobile"] .m-row-stack output { justify-self: end; }
@@ -373,61 +372,10 @@
 :root[data-platform="mobile"] .m-home-bar .brand.large { margin: 0; }
 :root[data-platform="mobile"] .m-home-bar .brand.large { min-width: 0; }
 :root[data-platform="mobile"] .m-home-bar .brand.large > div { min-width: 0; }
-:root[data-platform="mobile"] .m-home-bar .brand.large strong { font-size: 20px; }
-:root[data-platform="mobile"] .m-home-bar p { grid-column: 1 / -1; margin: 0; color: #8b97ab; font-size: 12px; line-height: 1.45; }
-:root[data-platform="mobile"] .m-home-bar .brand.large small { font-size: 11px; }
+:root[data-platform="mobile"] .m-home-bar .brand.large strong { font-size: calc(20px * var(--text-scale, 1)); }
+:root[data-platform="mobile"] .m-home-bar p { grid-column: 1 / -1; margin: 0; color: #8b97ab; font-size: calc(12px * var(--text-scale, 1)); line-height: 1.45; }
+:root[data-platform="mobile"] .m-home-bar .brand.large small { font-size: calc(11px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .m-home-tools { display: flex; align-items: center; gap: 6px; }
-:root[data-platform="mobile"] .m-home-settings {
-  display: grid;
-  place-items: center;
-  width: var(--m-tap);
-  min-width: var(--m-tap);
-  height: var(--m-tap);
-  min-height: var(--m-tap);
-  padding: 0;
-  border: 1px solid var(--m-card-border);
-  border-radius: 50%;
-  background: var(--m-card);
-  color: var(--accent-text);
-  font-size: 19px;
-}
-:root[data-platform="mobile"] .m-home-overflow { position: relative; }
-:root[data-platform="mobile"] .m-home-more {
-  display: grid;
-  place-items: center;
-  width: var(--m-tap);
-  height: var(--m-tap);
-  border: 1px solid var(--m-card-border);
-  border-radius: 50%;
-  background: var(--m-card);
-  color: #d8deea;
-  font-size: 25px;
-  line-height: 1;
-  list-style: none;
-  list-style-type: none;
-  appearance: none;
-  -webkit-appearance: none;
-}
-:root[data-platform="mobile"] .m-home-more::-webkit-details-marker { display: none; }
-:root[data-platform="mobile"] .m-home-more::marker { content: ''; font-size: 0; }
-:root[data-platform="mobile"] .m-home-overflow[open] .m-home-more { border-color: var(--accent-hover); background: var(--accent-deep); }
-:root[data-platform="mobile"] .m-home-overflow-content {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 45;
-  width: min(190px, calc(100vw - var(--m-safe-left) - var(--m-safe-right) - 24px));
-  max-height: min(420px, calc(100dvh - var(--m-safe-top) - var(--m-safe-bottom) - 100px));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 6px;
-  border: 1px solid #303949;
-  border-radius: 18px;
-  background: rgba(20, 25, 34, .98);
-  box-shadow: 0 20px 56px rgba(0, 0, 0, .58);
-  backdrop-filter: blur(16px);
-}
-:root[data-platform="mobile"] .m-home-overflow-content > h2 { display: none; }
 
 /* The library sat under the type selector and five settings rows, so with a few
    avatars it fell off screen. The column is reordered with `order`, which moves
@@ -436,7 +384,6 @@
 :root[data-platform="mobile"] .home-shell > .home-header { order: 0; }
 :root[data-platform="mobile"] .home-shell > .avatar-type-switch { order: 1; }
 :root[data-platform="mobile"] .home-shell > .home-actions { order: 2; }
-:root[data-platform="mobile"] .home-shell > .m-quick-config { order: 3; }
 :root[data-platform="mobile"] .home-shell > h2 { order: 4; }
 :root[data-platform="mobile"] .home-shell > .profile-grid { order: 5; }
 
@@ -445,61 +392,28 @@
 :root[data-platform="mobile"] .home-settings label:last-child { border-bottom: 0; }
 :root[data-platform="mobile"] .avatar-type-switch { grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 4px; }
 :root[data-platform="mobile"] .avatar-type-switch button { min-height: 46px; padding: 6px 4px; border-radius: 10px; text-align: center; }
-:root[data-platform="mobile"] .avatar-type-switch strong { font-size: 12px; }
-:root[data-platform="mobile"] .avatar-type-switch small { font-size: 9px; }
+:root[data-platform="mobile"] .avatar-type-switch strong { font-size: calc(12px * var(--text-scale, 1)); }
+:root[data-platform="mobile"] .avatar-type-switch small { font-size: calc(9px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .profile-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
 :root[data-platform="mobile"] .profile-card { border-radius: 14px; }
 :root[data-platform="mobile"] .profile-card img,
 :root[data-platform="mobile"] .profile-visual,
 :root[data-platform="mobile"] .profile-placeholder { height: 128px; }
-:root[data-platform="mobile"] .profile-card-actions button { min-height: 38px; font-size: 11px; }
+:root[data-platform="mobile"] .profile-card-actions button { min-height: 38px; font-size: calc(11px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .home-shell > h2 {
   margin: 24px 0 10px;
   color: #8e9aae;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   letter-spacing: .07em;
   text-transform: uppercase;
 }
 :root[data-platform="mobile"] .home-actions { margin: 16px 0 4px; }
-:root[data-platform="mobile"] .home-actions .primary { min-height: 52px; font-size: 15px; }
+:root[data-platform="mobile"] .home-actions .primary { min-height: 52px; font-size: calc(15px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .home-actions small { display: none; }
 :root[data-platform="mobile"] .empty-state { padding: 22px 0; text-align: center; }
 :root[data-platform="mobile"] .library-heading { display: flex; align-items: center; justify-content: space-between; }
-:root[data-platform="mobile"] .library-heading small { color: #929eb1; font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; }
-
-:root[data-platform="mobile"] .m-quick-config {
-  margin-top: 12px;
-  border: 1px solid #303949;
-  border-radius: 14px;
-  background: linear-gradient(135deg, rgba(28, 35, 48, .96), rgba(20, 25, 34, .96));
-  overflow: hidden;
-}
-:root[data-platform="mobile"] .m-quick-config > summary {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  min-height: 72px;
-  padding: 10px 15px;
-  list-style: none;
-  list-style-type: none;
-  appearance: none;
-  -webkit-appearance: none;
-}
-:root[data-platform="mobile"] .m-quick-config > summary::-webkit-details-marker { display: none; }
-:root[data-platform="mobile"] .m-quick-config > summary::marker { content: ''; font-size: 0; }
-:root[data-platform="mobile"] .m-quick-config > summary > span:nth-child(2) { display: grid; min-width: 0; gap: 2px; }
-:root[data-platform="mobile"] .m-quick-config > summary strong { color: #eef1f7; font-size: 14px; }
-:root[data-platform="mobile"] .m-quick-config > summary small { overflow: hidden; color: #9ca8bb; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-:root[data-platform="mobile"] .m-quick-icon { color: var(--accent-text); }
-:root[data-platform="mobile"] .m-quick-icon svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
-:root[data-platform="mobile"] .m-quick-config > summary i { width: 10px; height: 10px; border-right: 2px solid #b9c3d4; border-bottom: 2px solid #b9c3d4; transform: rotate(45deg); transition: transform .18s ease; }
-:root[data-platform="mobile"] .m-quick-config[open] > summary i { transform: rotate(225deg); }
-:root[data-platform="mobile"] .m-quick-config .home-settings { margin: 0 12px 12px; padding: 5px 12px; border: 1px solid #293241; }
+:root[data-platform="mobile"] .library-heading small { color: #929eb1; font-size: calc(12px * var(--text-scale, 1)); font-weight: 400; letter-spacing: 0; text-transform: none; }
 /* The global summary style is an uppercase section label; this one is a card title. */
-:root[data-platform="mobile"] .m-quick-config > summary strong,
-:root[data-platform="mobile"] .m-quick-config > summary small { letter-spacing: 0; text-transform: none; }
-:root[data-platform="mobile"] .m-quick-config > summary small { font-weight: 400; }
 /* Face FPS is the only number field there and had the browser's white default. */
 :root[data-platform="mobile"] .home-settings input[type="number"] {
   display: block;
@@ -526,45 +440,12 @@
   color: var(--accent-text);
   text-align: center;
 }
-:root[data-platform="mobile"] .m-add-avatar span { display: grid; place-items: center; width: 48px; height: 48px; border: 2px solid var(--accent-text); border-radius: 50%; font-size: 32px; font-weight: 300; line-height: 1; }
-:root[data-platform="mobile"] .m-add-avatar strong { max-width: 120px; font-size: 13px; line-height: 1.3; }
+:root[data-platform="mobile"] .m-add-avatar span { display: grid; place-items: center; width: 48px; height: 48px; border: 2px solid var(--accent-text); border-radius: 50%; font-size: calc(32px * var(--text-scale, 1)); font-weight: 300; line-height: 1; }
+:root[data-platform="mobile"] .m-add-avatar strong { max-width: 120px; font-size: calc(13px * var(--text-scale, 1)); line-height: 1.3; }
 :root:not([data-platform="mobile"]) .m-add-avatar { display: none; }
 :root:not([data-platform="mobile"]) #profile-count { display: none; }
 
 /* Secondary navigation lives in the app-bar overflow. */
-:root[data-platform="mobile"] .m-link-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 0;
-  margin: 0;
-  padding: 0;
-  overflow: visible;
-}
-:root[data-platform="mobile"] .m-link-grid a {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: #d2dae7;
-  font-size: 13px;
-  text-decoration: none;
-}
-:root[data-platform="mobile"] .m-link-grid a:active { background: var(--accent-deep); }
-:root[data-platform="mobile"] .m-link-grid a svg {
-  width: 19px;
-  height: 19px;
-  fill: none;
-  stroke: var(--accent-text);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-:root[data-platform="mobile"] .m-link-grid a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- Settings as a full-screen mobile page ---------- */
 :root[data-platform="mobile"] .m-settings { padding: 0; background: #0f131a; backdrop-filter: none; }
@@ -593,9 +474,9 @@
   backdrop-filter: blur(10px);
 }
 :root[data-platform="mobile"] .m-settings-bar > div { flex: 1; min-width: 0; }
-:root[data-platform="mobile"] .m-settings-bar h1 { font-size: 18px; }
+:root[data-platform="mobile"] .m-settings-bar h1 { font-size: calc(18px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .m-settings-bar header p,
-:root[data-platform="mobile"] .m-settings-bar p { margin: 2px 0 0; font-size: 11px; }
+:root[data-platform="mobile"] .m-settings-bar p { margin: 2px 0 0; font-size: calc(11px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .m-back-chevron {
   display: grid;
   place-items: center;
@@ -605,7 +486,7 @@
   border: 0;
   background: transparent;
   color: var(--accent-text);
-  font-size: 30px;
+  font-size: calc(30px * var(--text-scale, 1));
   line-height: 1;
 }
 :root[data-platform="mobile"] .m-settings .settings-columns {
@@ -625,7 +506,7 @@
 :root[data-platform="mobile"] .m-group > h2 {
   margin: 12px 0 8px;
   color: var(--accent-text);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   letter-spacing: .07em;
   text-transform: uppercase;
 }
@@ -635,7 +516,7 @@
 :root[data-platform="mobile"] .m-group > h2 + .m-row-stack { border-top: 0; }
 :root[data-platform="mobile"] .m-group > button { width: 100%; margin: 8px 0; }
 :root[data-platform="mobile"] .m-group > .hint,
-:root[data-platform="mobile"] .m-group > .plugin-warning { margin: 6px 0 10px; font-size: 12px; line-height: 1.5; }
+:root[data-platform="mobile"] .m-group > .plugin-warning { margin: 6px 0 10px; font-size: calc(12px * var(--text-scale, 1)); line-height: 1.5; }
 :root[data-platform="mobile"] .m-group > dl { margin: 4px 0; }
 
 /* ---------- Bundled module panels ----------
@@ -643,22 +524,22 @@
    controls are far below a comfortable touch target and the scene docks are
    sized for a mouse. */
 :root[data-platform="mobile"] .accessory-modes { grid-template-columns: repeat(3, 1fr); gap: 6px; }
-:root[data-platform="mobile"] .accessory-modes button { min-height: 42px; padding: 6px 3px; font-size: 11px; }
+:root[data-platform="mobile"] .accessory-modes button { min-height: 42px; padding: 6px 3px; font-size: calc(11px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .accessory-xyz { gap: 6px; }
-:root[data-platform="mobile"] .accessory-xyz input { min-height: 40px; padding: 8px; font-size: 16px; }
-:root[data-platform="mobile"] .throwables-panel .throwable-grid button { min-height: 42px; font-size: 12px; }
+:root[data-platform="mobile"] .accessory-xyz input { min-height: 40px; padding: 8px; font-size: calc(16px * var(--text-scale, 1)); }
+:root[data-platform="mobile"] .throwables-panel .throwable-grid button { min-height: 42px; font-size: calc(12px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .throwables-panel .throwable-item { grid-template-columns: minmax(0, 1fr); }
-:root[data-platform="mobile"] .throwables-panel .throwable-item label { grid-template-columns: minmax(0, 1fr) 68px; font-size: 13px; }
+:root[data-platform="mobile"] .throwables-panel .throwable-item label { grid-template-columns: minmax(0, 1fr) 68px; font-size: calc(13px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .throwables-panel .throwable-item input,
-:root[data-platform="mobile"] .collision-limit { width: 68px; min-height: 38px; font-size: 16px; }
+:root[data-platform="mobile"] .collision-limit { width: 68px; min-height: 38px; font-size: calc(16px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .throwable-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-:root[data-platform="mobile"] .throwables-panel .throwable-item button { min-height: 38px; font-size: 12px; }
+:root[data-platform="mobile"] .throwables-panel .throwable-item button { min-height: 38px; font-size: calc(12px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .throwable-settings { grid-template-columns: 1fr; }
 :root[data-platform="mobile"] .sdk-actions { grid-template-columns: 1fr; gap: 6px; }
-:root[data-platform="mobile"] .sdk-actions button { min-height: 42px; font-size: 12px; }
-:root[data-platform="mobile"] .sdk-panel pre { font-size: 10px; }
+:root[data-platform="mobile"] .sdk-actions button { min-height: 42px; font-size: calc(12px * var(--text-scale, 1)); }
+:root[data-platform="mobile"] .sdk-panel pre { font-size: calc(10px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .extension-item { grid-template-columns: minmax(0, 1fr) auto; row-gap: 8px; padding: 11px; }
-:root[data-platform="mobile"] .extension-item button { min-height: 38px; padding: 0 10px; font-size: 11px; }
+:root[data-platform="mobile"] .extension-item button { min-height: 38px; padding: 0 10px; font-size: calc(11px * var(--text-scale, 1)); }
 
 /* The accessory studio takes over the screen, so its docks become full-width
    panels and the shell chrome steps out of the way. */
@@ -685,7 +566,7 @@
   max-height: 40dvh;
   overflow: auto;
 }
-:root[data-platform="mobile"] .transform-dock input { min-height: 38px; font-size: 16px; }
+:root[data-platform="mobile"] .transform-dock input { min-height: 38px; font-size: calc(16px * var(--text-scale, 1)); }
 
 /* The Expression Studio frames the face in the upper half; its list and editor
    share the lower half, and the shell chrome steps out of the way. */
@@ -698,7 +579,7 @@
 :root[data-platform="mobile"] .expr-toolbar { gap: 4px; padding: 4px; }
 :root[data-platform="mobile"] .expr-toolbar strong { display: none; }
 :root[data-platform="mobile"] .expr-toolbar button { min-width: 42px; min-height: 40px; }
-:root[data-platform="mobile"] .expr-toolbar select { min-height: 38px; font-size: 14px; }
+:root[data-platform="mobile"] .expr-toolbar select { min-height: 38px; font-size: calc(14px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .expr-list {
   top: auto;
   bottom: calc(52dvh + 14px + var(--m-safe-bottom));
@@ -715,11 +596,11 @@
 :root[data-platform="mobile"] .expr-list .hierarchy-row .hierarchy-icon { display: none; }
 :root[data-platform="mobile"] .expr-list .hierarchy-row button { min-height: 40px; max-width: 46vw; padding: 0 12px; }
 :root[data-platform="mobile"] .expr-dock { top: auto; height: 52dvh; max-height: 52dvh; overflow: hidden; }
-:root[data-platform="mobile"] .expr-dock input[type="text"], :root[data-platform="mobile"] .expr-dock input[type="search"] { min-height: 40px; font-size: 16px; }
+:root[data-platform="mobile"] .expr-dock input[type="text"], :root[data-platform="mobile"] .expr-dock input[type="search"] { min-height: 40px; font-size: calc(16px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .expr-actions button, :root[data-platform="mobile"] .expr-tabs button { min-height: 42px; }
-:root[data-platform="mobile"] .expr-slider { grid-template-columns: minmax(0, 38%) minmax(0, 1fr) 34px; min-height: 40px; font-size: 13px; }
+:root[data-platform="mobile"] .expr-slider { grid-template-columns: minmax(0, 38%) minmax(0, 1fr) 34px; min-height: 40px; font-size: calc(13px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .expr-slider input[type="range"] { height: 32px; min-height: 0; }
-:root[data-platform="mobile"] .mapping-head select { min-height: 36px; font-size: 13px; }
+:root[data-platform="mobile"] .mapping-head select { min-height: 36px; font-size: calc(13px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .mapping-sliders { grid-template-columns: 1fr; gap: 2px; }
 :root[data-platform="mobile"] .mapping-neutral button.secondary { min-height: 40px; }
 
@@ -741,7 +622,7 @@
   transform: translateX(-50%);
 }
 :root[data-platform="mobile"] body.stream-mode .m-scene-bar { display: flex; }
-:root[data-platform="mobile"] .m-scene-bar button { white-space: nowrap; min-height: 40px; padding: 0 14px; border-radius: 99px; font-size: 13px; }
+:root[data-platform="mobile"] .m-scene-bar button { white-space: nowrap; min-height: 40px; padding: 0 14px; border-radius: 99px; font-size: calc(13px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .m-scene-record { display: flex; align-items: center; gap: 7px; }
 :root[data-platform="mobile"] .m-rec-dot {
   width: 11px;
@@ -753,7 +634,7 @@
 :root[data-platform="mobile"] .m-recording { border-color: #e2566b; color: #ffd3d9; }
 :root[data-platform="mobile"] .m-scene-timer {
   color: #ffd3d9;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   font-variant-numeric: tabular-nums;
 }
 @keyframes m-rec-pulse { 50% { opacity: .25; } }
@@ -769,7 +650,7 @@
   border-radius: 10px;
   background: #222b39;
   color: #eaeef6;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   opacity: 0;
   pointer-events: none;
   transform: translate(-50%, 8px);
@@ -811,7 +692,7 @@
   overflow: hidden;
   background: linear-gradient(180deg, rgba(13, 16, 22, .96), rgba(13, 16, 22, .76) 72%, transparent);
   color: #f2f4f8;
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale, 1));
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -839,7 +720,7 @@
   margin-inline: auto;
   border-radius: 14px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, .42);
-  font-size: 16px;
+  font-size: calc(16px * var(--text-scale, 1));
 }
 
 /* ---------- Landscape ----------
@@ -901,17 +782,15 @@
   :root[data-platform="mobile"] body.home-mode .avatar-type-switch button { min-height: 42px; }
   :root[data-platform="mobile"] body.home-mode .home-actions { margin: 8px 0 2px; }
   :root[data-platform="mobile"] body.home-mode .home-actions .primary { min-height: 44px; }
-  :root[data-platform="mobile"] body.home-mode .home-shell > h2,
-  :root[data-platform="mobile"] body.home-mode .m-home-overflow-content > h2 { margin: 12px 0 7px; }
+  :root[data-platform="mobile"] body.home-mode .home-shell > h2{ margin: 12px 0 7px; }
   :root[data-platform="mobile"] body.home-mode .profile-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   :root[data-platform="mobile"] body.home-mode .profile-card img,
   :root[data-platform="mobile"] body.home-mode .profile-visual,
   :root[data-platform="mobile"] body.home-mode .profile-placeholder { height: 92px; }
-  :root[data-platform="mobile"] .m-home-overflow-content { width: 190px; max-height: calc(100dvh - var(--m-safe-top) - var(--m-safe-bottom) - 70px); }
 
   /* Full-height overlays get tighter padding so their footers stay reachable. */
   :root[data-platform="mobile"] .m-tutorial .tutorial-dialog { padding-top: calc(var(--m-safe-top) + 8px); }
-  :root[data-platform="mobile"] .m-tutorial .tutorial-step h1 { margin: 2px 0 6px; font-size: 19px; }
+  :root[data-platform="mobile"] .m-tutorial .tutorial-step h1 { margin: 2px 0 6px; font-size: calc(19px * var(--text-scale, 1)); }
   :root[data-platform="mobile"] .m-tutorial .tutorial-example { display: none; }
   :root[data-platform="mobile"] .m-tutorial .tutorial-format-grid { grid-template-columns: repeat(3, 1fr); }
   :root[data-platform="mobile"] .m-settings .settings-columns { grid-template-columns: 1fr 1fr; gap: 0 12px; }
@@ -945,8 +824,8 @@
 :root[data-platform="mobile"] .m-tutorial .tutorial-progress { margin-bottom: 14px; }
 :root[data-platform="mobile"] .m-tutorial .tutorial-step { min-height: 0; }
 :root[data-platform="mobile"] .m-tutorial .tutorial-step.active { flex: 1 1 auto; }
-:root[data-platform="mobile"] .m-tutorial .tutorial-step h1 { margin: 6px 0 10px; font-size: 22px; }
-:root[data-platform="mobile"] .m-tutorial .tutorial-step p { font-size: 14px; line-height: 1.6; }
+:root[data-platform="mobile"] .m-tutorial .tutorial-step h1 { margin: 6px 0 10px; font-size: calc(22px * var(--text-scale, 1)); }
+:root[data-platform="mobile"] .m-tutorial .tutorial-step p { font-size: calc(14px * var(--text-scale, 1)); line-height: 1.6; }
 :root[data-platform="mobile"] .m-tutorial .tutorial-language { margin-top: 14px; padding: 4px 12px; }
 :root[data-platform="mobile"] .m-tutorial .tutorial-example { height: 88px; }
 :root[data-platform="mobile"] .m-tutorial .tutorial-format-grid { grid-template-columns: 1fr; gap: 7px; }
@@ -983,16 +862,13 @@
   border-radius: 8px;
   background: rgba(var(--accent-rgb), .16);
   color: var(--accent-text);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   text-align: center;
   white-space: nowrap;
 }
-:root[data-platform="mobile"] .m-touch-grid span { color: #b5becc; font-size: 13px; }
+:root[data-platform="mobile"] .m-touch-grid span { color: #b5becc; font-size: calc(13px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .m-scene-background.m-active { border-color: var(--accent); color: var(--accent-text); }
 /* The global details chevron would sit under these custom triggers. */
-:root[data-platform="mobile"] .m-home-more::after,
-:root[data-platform="mobile"] .m-quick-config > summary::after { content: none; }
-:root[data-platform="mobile"] .m-home-overflow { border-top: 0; padding: 0; }
 /* With no profiles the add card is the empty state, centred across the grid. */
 :root[data-platform="mobile"] .profile-grid > .empty-state { display: none; }
 :root[data-platform="mobile"] .profile-grid > .empty-state + .m-add-avatar { grid-column: 1 / -1; justify-self: center; width: min(100%, 260px); }
@@ -1023,7 +899,7 @@
   border-radius: 99px;
   background: rgba(15, 19, 27, .78);
   color: #9ca8bb;
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale, 1));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   transform: translateX(-50%);
@@ -1031,27 +907,6 @@
 
 /* ---------- Use as PC camera ----------
    An entry card on the home, then a full-screen page in the style of settings. */
-:root[data-platform="mobile"] .home-shell > .m-phone-cam-entry { order: 3; }
-:root[data-platform="mobile"] .m-phone-cam-entry {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 72px;
-  margin-top: 10px;
-  padding: 10px 15px;
-  border: 1px solid #303949;
-  border-radius: 14px;
-  background: linear-gradient(135deg, rgba(28, 35, 48, .96), rgba(20, 25, 34, .96));
-  text-align: left;
-}
-:root[data-platform="mobile"] .m-phone-cam-entry:active { background: #232b38; }
-:root[data-platform="mobile"] .m-phone-cam-entry > span:nth-child(2) { display: grid; min-width: 0; gap: 2px; }
-:root[data-platform="mobile"] .m-phone-cam-entry strong { color: #eef1f7; font-size: 14px; }
-:root[data-platform="mobile"] .m-phone-cam-entry small { overflow: hidden; color: #9ca8bb; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-:root[data-platform="mobile"] .m-phone-cam-entry i { width: 10px; height: 10px; margin-right: 4px; border-top: 2px solid #b9c3d4; border-right: 2px solid #b9c3d4; transform: rotate(45deg); }
-:root:not([data-platform="mobile"]) .m-phone-cam-entry,
 :root:not([data-platform="mobile"]) .m-phone-cam { display: none; }
 
 :root[data-platform="mobile"] .m-phone-cam {
@@ -1088,7 +943,7 @@
 :root[data-platform="mobile"] .m-phone-cam-live video { opacity: 1; }
 /* Mirrored like a selfie camera; the video sent to the PC is not. */
 :root[data-platform="mobile"] .m-phone-cam-mirror video { transform: scaleX(-1); }
-:root[data-platform="mobile"] .m-phone-cam-placeholder { margin: 0; color: #6f7b8f; font-size: 13px; }
+:root[data-platform="mobile"] .m-phone-cam-placeholder { margin: 0; color: #6f7b8f; font-size: calc(13px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .m-phone-cam-live .m-phone-cam-placeholder { display: none; }
 /* The camera runs but its image stays hidden until the privacy warning is accepted. */
 :root[data-platform="mobile"] .m-phone-cam-reveal { position: relative; width: auto; margin-top: 10px; padding-inline: 16px; }
@@ -1105,7 +960,7 @@
   border-radius: 99px;
   background: rgba(10, 13, 19, .78);
   color: #dfe5ef;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   backdrop-filter: blur(8px);
 }
 :root[data-platform="mobile"] .m-phone-cam-badge > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1117,10 +972,10 @@
 :root[data-platform="mobile"] [data-state="linked"] .m-phone-cam-badge i { background: #4fd18b; box-shadow: 0 0 10px #4fd18b; }
 :root[data-platform="mobile"] [data-state="error"] .m-phone-cam-badge i { background: #e2566b; }
 :root[data-platform="mobile"] .m-phone-cam-preview[data-state="linked"] { border-color: #2f7a55; }
-:root[data-platform="mobile"] .m-phone-cam-status { margin: 0 2px 14px; color: #b9c3d4; font-size: 13px; line-height: 1.45; }
+:root[data-platform="mobile"] .m-phone-cam-status { margin: 0 2px 14px; color: #b9c3d4; font-size: calc(13px * var(--text-scale, 1)); line-height: 1.45; }
 :root[data-platform="mobile"] .m-phone-cam-status:empty { display: none; }
 :root[data-platform="mobile"] .m-phone-cam-status.m-phone-cam-error { color: #ff9ba5; }
-:root[data-platform="mobile"] .m-phone-cam-field { display: grid; gap: 6px; margin: 0; padding: 9px 0; font-size: 14px; }
+:root[data-platform="mobile"] .m-phone-cam-field { display: grid; gap: 6px; margin: 0; padding: 9px 0; font-size: calc(14px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .m-phone-cam-field input {
   width: 100%;
   min-height: var(--m-tap);
@@ -1138,19 +993,19 @@
 :root[data-platform="mobile"] .m-phone-cam-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border-radius: 10px; background: #11151d; }
 :root[data-platform="mobile"] .m-phone-cam-toggle button { min-width: 78px; min-height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: #9ca8bb; }
 :root[data-platform="mobile"] .m-phone-cam-toggle button.m-active { background: var(--accent-deep); color: #fff; }
-:root[data-platform="mobile"] .m-phone-cam-note { margin: 4px 2px 0; color: #8b97ab; font-size: 12px; line-height: 1.5; }
+:root[data-platform="mobile"] .m-phone-cam-note { margin: 4px 2px 0; color: #8b97ab; font-size: calc(12px * var(--text-scale, 1)); line-height: 1.5; }
 :root[data-platform="mobile"] .m-phone-cam-footer {
   padding: 10px calc(14px + var(--m-safe-right)) calc(var(--m-safe-bottom) + 12px) calc(14px + var(--m-safe-left));
   border-top: 1px solid #1f2632;
   background: rgba(15, 19, 26, .97);
 }
-:root[data-platform="mobile"] .m-phone-cam-connect { min-height: 52px; border-radius: 12px; font-size: 16px; }
+:root[data-platform="mobile"] .m-phone-cam-connect { min-height: 52px; border-radius: 12px; font-size: calc(16px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .m-phone-cam-connect.m-phone-cam-stop { background: #7d2b39; }
 /* Settings → Use as PC camera */
 :root[data-platform="mobile"] .m-phone-cam-saved-value { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
-:root[data-platform="mobile"] .m-phone-cam-saved-value code { overflow: hidden; color: #e9edf5; font: 600 13px/1.3 ui-monospace, monospace; text-overflow: ellipsis; white-space: nowrap; }
-:root[data-platform="mobile"] .m-phone-cam-saved-value code.m-phone-cam-none { color: #8b97ab; font: inherit; font-size: 13px; }
-:root[data-platform="mobile"] .m-phone-cam-forget { flex: none; min-height: 36px; padding: 0 12px; border-radius: 8px; font-size: 13px; }
+:root[data-platform="mobile"] .m-phone-cam-saved-value code { overflow: hidden; color: #e9edf5; font: 600 calc(13px * var(--text-scale, 1))/1.3 ui-monospace, monospace; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-platform="mobile"] .m-phone-cam-saved-value code.m-phone-cam-none { color: #8b97ab; font: inherit; font-size: calc(13px * var(--text-scale, 1)); }
+:root[data-platform="mobile"] .m-phone-cam-forget { flex: none; min-height: 36px; padding: 0 12px; border-radius: 8px; font-size: calc(13px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .m-phone-cam-settings > .hint + .m-row { border-top: 1px solid #222936; }
 :root[data-platform="mobile"] .m-phone-cam-settings > .m-phone-cam-open { margin: 10px 0 12px; min-height: 46px; border-radius: 12px; }
 
@@ -1166,11 +1021,7 @@
   :root[data-platform="mobile"] .m-phone-cam-body > * { grid-column: 2; }
   :root[data-platform="mobile"] .m-phone-cam-preview { position: sticky; top: 0; grid-column: 1; grid-row: 1 / span 4; height: min(60dvh, 240px); }
   :root[data-platform="mobile"] .m-phone-cam .m-settings-bar p { display: none; }
-  /* The home cards and device settings were a portrait column stretched across
-     the screen; shorter cards and two columns keep the library in view. */
-  :root[data-platform="mobile"] body.home-mode .m-quick-config > summary,
-  :root[data-platform="mobile"] body.home-mode .m-phone-cam-entry { min-height: 56px; padding-block: 6px; }
-  :root[data-platform="mobile"] .m-quick-config .home-settings { grid-template-columns: 1fr 1fr; column-gap: 16px; }  :root[data-platform="mobile"] .m-phone-cam-footer { padding-top: 6px; padding-bottom: calc(var(--m-safe-bottom) + 6px); }
+  :root[data-platform="mobile"] .m-phone-cam-footer { padding-top: 6px; padding-bottom: calc(var(--m-safe-bottom) + 6px); }
   :root[data-platform="mobile"] .m-phone-cam-connect { min-height: 44px; }
 }
 
@@ -1200,12 +1051,12 @@
 :root[data-platform="mobile"] .props-row { width: auto; margin: 0; border: 1px solid #3a4354; }
 :root[data-platform="mobile"] .props-row button { min-height: 40px; max-width: 42vw; }
 :root[data-platform="mobile"] .props-dock { top: auto; height: 50dvh; max-height: 50dvh; }
-:root[data-platform="mobile"] .props-dock input[type="text"] { min-height: 40px; font-size: 16px; }
+:root[data-platform="mobile"] .props-dock input[type="text"] { min-height: 40px; font-size: calc(16px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .props-tabs button, :root[data-platform="mobile"] .props-fields > button, :root[data-platform="mobile"] .props-image-row button { min-height: 42px; }
-:root[data-platform="mobile"] .props-slider { grid-template-columns: minmax(0, 36%) minmax(0, 1fr) 54px; min-height: 40px; font-size: 13px; }
+:root[data-platform="mobile"] .props-slider { grid-template-columns: minmax(0, 36%) minmax(0, 1fr) 54px; min-height: 40px; font-size: calc(13px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .props-slider input[type="range"] { height: 32px; min-height: 0; }
 :root[data-platform="mobile"] .props-color input[type="color"] { height: 36px; }
-:root[data-platform="mobile"] .props-hand-switch button, :root[data-platform="mobile"] .props-actions button { min-height: 44px; font-size: 14px; }
+:root[data-platform="mobile"] .props-hand-switch button, :root[data-platform="mobile"] .props-actions button { min-height: 44px; font-size: calc(14px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] body.props-studio-open .hud { display: none; }
 
 /* Pairing QR scanner (qr-scanner.ts) and its button on the phone camera page. */

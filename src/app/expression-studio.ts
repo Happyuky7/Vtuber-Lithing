@@ -60,7 +60,7 @@ export class ExpressionStudio {
     this.workspace.innerHTML = `
       <div class="scene-toolbar expr-toolbar"><strong>${t('exprStudioTitle')}</strong>
         <label class="expr-preview-mode">${t('exprStudioPreview')} <select data-preview-mode><option value="pause">${t('exprStudioPausePreview')}</option><option value="blend">${t('exprStudioBlendPreview')}</option></select></label>
-        <button data-studio-close title="${t('exprStudioClose')}">×</button></div>
+        <button data-studio-close title="${t('exprStudioClose')}" aria-label="${t('exprStudioClose')}">×</button></div>
       <aside class="scene-hierarchy expr-list"><header><strong>${t('exprStudioList')}</strong><span data-studio-count>0</span></header>
         <button class="primary expr-new" data-studio-new>＋ ${t('exprStudioNew')}</button><div data-studio-list></div></aside>
       <aside class="transform-dock expr-dock">

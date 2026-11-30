@@ -1,3 +1,5 @@
+import { ensureMicrophonePermission } from './android-microphone';
+
 export class AudioMouthTracker {
   private stream?: MediaStream;
   private context?: AudioContext;
@@ -48,7 +50,8 @@ export class AudioMouthTracker {
     return fellBack;
   }
 
-  private open(deviceId: string): Promise<MediaStream> {
+  private async open(deviceId: string): Promise<MediaStream> {
+    await ensureMicrophonePermission();
     return navigator.mediaDevices.getUserMedia({
       video: false,
       audio: {
@@ -79,8 +82,15 @@ export class AudioMouthTracker {
     return this.noiseFloor * 1.85 + 0.0035;
   }
 
-  update(sensitivity: number): number {
+  /**
+   * The mouth level for this frame. `delta` (seconds since the last call) keeps the envelope in
+   * real time: the rates were tuned per frame at 60 FPS, and a phone drawing 30 FPS let the
+   * peak fall half as fast (a lower level) and the mouth follow half as quickly.
+   */
+  update(sensitivity: number, delta = 1 / 60): number {
     if (!this.analyser) return 0;
+    const frames = Math.min(6, Math.max(0.1, (Number.isFinite(delta) ? delta : 1 / 60) * 60));
+    const rate = (perFrame: number) => 1 - Math.pow(1 - perFrame, frames);
     this.analyser.getByteTimeDomainData(this.samples);
     let sum = 0;
     for (const sample of this.samples) {
@@ -98,18 +108,19 @@ export class AudioMouthTracker {
     voiceEnergy /= Math.max(1, lastVoiceBin - firstVoiceBin + 1);
 
     // Learn room noise only near the current floor, never while the user speaks.
-    if (rms < this.noiseFloor * 2.4 + 0.006) this.noiseFloor += (rms - this.noiseFloor) * 0.015;
+    if (rms < this.noiseFloor * 2.4 + 0.006) this.noiseFloor += (rms - this.noiseFloor) * rate(0.015);
     this.noiseFloor = Math.min(0.06, Math.max(0.003, this.noiseFloor));
     const gate = this.noiseFloor * 1.85 + 0.0035;
     const signal = Math.max(rms, voiceEnergy * 0.22);
     this.lastSignal = signal;
+    // Held about 4 frames at 60 FPS (67 ms) after the voice drops under the gate.
     if (signal > gate) this.speakingHold = 4;
-    else this.speakingHold = Math.max(0, this.speakingHold - 1);
-    this.peak = Math.max(signal, this.peak * 0.992, gate + 0.035);
+    else this.speakingHold = Math.max(0, this.speakingHold - frames);
+    this.peak = Math.max(signal, this.peak * Math.pow(0.992, frames), gate + 0.035);
     const range = Math.max(0.035, this.peak - gate);
     let level = Math.min(1, Math.max(0, (signal - gate) / range * sensitivity));
     if (!this.speakingHold && level < 0.12) level = 0;
-    this.smoothed += (level - this.smoothed) * (level > this.smoothed ? 0.46 : 0.16);
+    this.smoothed += (level - this.smoothed) * rate(level > this.smoothed ? 0.46 : 0.16);
     if (this.smoothed < 0.008) this.smoothed = 0;
     return this.smoothed;
   }

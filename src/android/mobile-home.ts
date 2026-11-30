@@ -1,87 +1,124 @@
 import type { Translate } from '../locales';
+import { icon, type IconName } from '../app/icons';
 
 /**
- * Restructures the home screen for a phone.
+ * The phone's top level: a home screen with an app bar, the avatar library and a
+ * floating "new avatar" button, under a bottom navigation of three destinations —
+ * Avatars, PC camera (the phone as the PC's tracking camera) and Settings.
  *
- * ui.ts builds a desktop header: brand, then a single row holding the external
- * links *and* the settings button. Mobile gets a real app bar instead: brand,
- * settings and an overflow menu. External links live in that menu, while the
- * frequently-used device options become a collapsible card above the library.
+ * ui.ts builds a desktop header (brand, external links, a settings button) and a row
+ * of device settings. Here the links live in Settings → About (which lists them all),
+ * the device settings in Settings → Camera and performance (mobile-settings.ts), and
+ * the desktop nodes stay in the DOM, hidden, so every listener ui.ts bound survives.
  */
+export function applyMobileHome(root: HTMLElement): void {
+  const header = root.querySelector<HTMLElement>('.home-header');
+  if (!header) return;
+  header.classList.add('m-home-bar');
+  // The links (About has every one of them) and the settings button (the Settings tab).
+  root.querySelector('.home-header-actions')?.classList.add('m-hidden');
+  header.querySelector(':scope > p')?.classList.add('m-hidden');
 
-const linkIcons: Array<[RegExp, string]> = [
-  [/discord\./i, '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H8z"/></svg>'],
-  [/github\.com\/.+#readme|#readme|\/docs/i, '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>'],
-  [/github\./i, '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l-3-3 3-3M15 6l3 3-3 3"/><path d="M13 4l-2 16"/></svg>'],
-  [/#credits/i, '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>'],
-  [/^/, '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 2.5 15 0 18M12 3c-2.5 2.5-2.5 15 0 18"/></svg>']
-];
+  // Live2D needs VTube Studio on a PC: its "PC only" tile was a dead end on the phone.
+  root.querySelector('#live2d-unavailable')?.classList.add('m-hidden');
+  root.querySelector('.avatar-type-switch')?.classList.add('m-segmented');
 
-function iconFor(href: string): string {
-  return linkIcons.find(([pattern]) => pattern.test(href))![1];
+  // "Load new avatar" becomes the screen's floating action button. Its + is drawn by
+  // CSS: ui.ts rewrites the label when the avatar type changes.
+  root.querySelector('#home-load-model')?.classList.add('m-fab');
 }
 
-export function applyMobileHome(root: HTMLElement, t: Translate): void {
-  const header = root.querySelector<HTMLElement>('.home-header');
-  const shell = root.querySelector<HTMLElement>('.home-shell');
-  const actions = root.querySelector<HTMLElement>('.home-header-actions');
-  if (!header || !shell || !actions) return;
+export interface HomeNavHooks {
+  openPhoneCamera?: () => void;
+}
 
-  const tools = document.createElement('div');
-  tools.className = 'm-home-tools';
+type Destination = 'avatars' | 'camera' | 'settings';
 
-  // ---- Settings becomes an icon-only action beside the brand.
-  const settingsButton = root.querySelector<HTMLElement>('#open-settings-home');
-  if (settingsButton) {
-    settingsButton.classList.add('m-home-settings');
-    settingsButton.textContent = '⚙';
-    settingsButton.setAttribute('aria-label', t('settings'));
-    settingsButton.title = t('settings');
-    tools.append(settingsButton);
-  }
-  header.classList.add('m-home-bar');
+/**
+ * The bottom navigation of the home screen. Its destinations are the existing
+ * screens — the settings dialog and the phone-camera page — shown as tabs: the
+ * Back gesture (back-button.ts) closes them, which lands on Avatars as Android
+ * expects of a tab that is not the start one.
+ */
+export function installHomeNav(root: HTMLElement, t: Translate, hooks: HomeNavHooks): () => void {
+  const settings = root.querySelector<HTMLElement>('#settings-modal');
+  const openSettings = root.querySelector<HTMLButtonElement>('#open-settings-home');
+  const closeSettings = root.querySelector<HTMLButtonElement>('#close-settings');
+  const items: Array<[Destination, IconName, string]> = [['avatars', 'avatars', t('mNavAvatars')]];
+  if (hooks.openPhoneCamera) items.push(['camera', 'phoneCamera', t('mNavPcCamera')]);
+  items.push(['settings', 'settings', t('settings')]);
 
-  // ---- Native details gives us an accessible overflow menu without another
-  // global click listener that would survive a locale-driven UI rebuild.
-  const overflow = document.createElement('details');
-  overflow.className = 'm-home-overflow';
-  const trigger = document.createElement('summary');
-  trigger.className = 'm-home-more';
-  trigger.textContent = '⋮';
-  trigger.setAttribute('aria-label', t('links'));
-  trigger.title = t('links');
-  const content = document.createElement('div');
-  content.className = 'm-home-overflow-content';
+  const nav = document.createElement('nav');
+  nav.className = 'm-home-nav';
+  nav.innerHTML = items.map(([id, name, label]) => `<button type="button" class="m-home-nav-item" data-destination="${id}">${icon(name)}<span>${label}</span></button>`).join('');
+  document.body.append(nav);
 
-  const deviceSettings = root.querySelector<HTMLElement>('.home-settings');
-  if (deviceSettings) {
-    const quickConfig = document.createElement('details');
-    quickConfig.className = 'm-quick-config';
-    const summary = document.createElement('summary');
-    summary.innerHTML = `<span class="m-quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h3m4 0h9M7 4v4M4 12h9m4 0h3m-7-2v4M4 18h5m4 0h7m-11-2v4"/></svg></span><span><strong>${t('settings')}</strong><small>${t('camera')}, ${t('microphone')}, ${t('performance')}…</small></span><i></i>`;
-    quickConfig.append(summary, deviceSettings);
-    shell.insertBefore(quickConfig, root.querySelector('.library-heading'));
-  }
+  const phoneCameraPage = () => document.querySelector<HTMLElement>('.m-phone-cam');
+  const shown = (element: HTMLElement | null | undefined) => !!element && !element.classList.contains('hidden') && !element.hidden;
+  const current = (): Destination => shown(phoneCameraPage()) ? 'camera' : shown(settings) ? 'settings' : 'avatars';
 
-  const linksHeading = document.createElement('h2');
-  linksHeading.textContent = t('links');
-  content.append(linksHeading, actions);
-  actions.classList.add('m-link-grid');
+  const closeAll = () => {
+    const page = phoneCameraPage();
+    // Through the page's own back button, so the camera and the link stop properly.
+    if (shown(page)) page?.querySelector<HTMLButtonElement>('.m-back-chevron')?.click();
+    if (shown(settings)) {
+      // Straight out, not one level up: the bar's back button would return to the list first.
+      settings?.classList.remove('m-settings-detail');
+      closeSettings?.click();
+    }
+  };
 
-  for (const link of actions.querySelectorAll<HTMLAnchorElement>('a')) {
-    const label = link.textContent ?? '';
-    link.innerHTML = `${iconFor(link.getAttribute('href') ?? '')}<span>${label}</span>`;
-  }
+  // Only real changes: even a no-op classList.remove() writes the attribute, which
+  // would wake the observer below again.
+  const setClass = (element: Element | null | undefined, name: string, on: boolean) => {
+    if (element && element.classList.contains(name) !== on) element.classList.toggle(name, on);
+  };
+  const sync = () => {
+    const active = current();
+    for (const button of nav.querySelectorAll<HTMLElement>('[data-destination]')) {
+      const selected = button.dataset.destination === active;
+      setClass(button, 'm-nav-active', selected);
+      if (selected) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    }
+    // Opened from the editor's menu, the same screens are pushed pages with a back arrow.
+    const home = document.body.classList.contains('home-mode');
+    if (!home || active !== 'settings') setClass(settings, 'm-settings-tab', false);
+    if (!home || active !== 'camera') setClass(phoneCameraPage(), 'm-phone-cam-tab', false);
+  };
 
-  overflow.append(trigger, content);
-  tools.append(overflow);
-  // It must precede the subtitle in DOM order; otherwise CSS grid places the
-  // controls on a new row underneath the logo.
-  header.insertBefore(tools, header.querySelector('p'));
+  const go = (destination: Destination) => {
+    if (destination === current()) {
+      // Tapping the current tab takes it back to its start, like any Android bottom bar.
+      if (destination === 'settings' && settings?.classList.contains('m-settings-detail')) closeSettings?.click();
+      return;
+    }
+    closeAll();
+    // Leaving a live link asks first; staying put on Cancel.
+    if (shown(phoneCameraPage())) { sync(); return; }
+    if (destination === 'settings') {
+      settings?.classList.add('m-settings-tab');
+      openSettings?.click();
+    } else if (destination === 'camera') {
+      hooks.openPhoneCamera?.();
+      phoneCameraPage()?.classList.add('m-phone-cam-tab');
+    }
+    sync();
+  };
 
-  // A selected link closes the popover. Re-tapping the summary is handled by
-  // native <details>, and the menu no longer overlaps its own trigger.
-  actions.addEventListener('click', () => overflow.removeAttribute('open'));
+  nav.addEventListener('click', (event) => {
+    const button = (event.target as Element).closest<HTMLElement>('[data-destination]');
+    if (button) go(button.dataset.destination as Destination);
+  });
+
+  const observer = new MutationObserver(sync);
+  observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  if (settings) observer.observe(settings, { attributes: true, attributeFilter: ['class'] });
+  const page = phoneCameraPage();
+  if (page) observer.observe(page, { attributes: true, attributeFilter: ['class'] });
+  sync();
+
+  return () => { observer.disconnect(); nav.remove(); };
 }
 
 /**

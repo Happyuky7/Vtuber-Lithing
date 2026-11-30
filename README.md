@@ -8,7 +8,7 @@
 
 Your webcam and microphone drive your avatar's face, eyes, mouth and hands — on Windows, Linux and Android, with no account and no cloud.
 
-[![Version](https://img.shields.io/badge/version-1.0.0-06b6d4.svg)](https://github.com/Happyuky7/Vtuber-Lithing/releases)
+[![Version](https://img.shields.io/badge/version-1.1.0-06b6d4.svg)](https://github.com/Happyuky7/Vtuber-Lithing/releases)
 [![License](https://img.shields.io/badge/license-Community_License-06b6d4.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20Android-22d3ee.svg)](#download)
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](https://tauri.app)
@@ -32,12 +32,12 @@ Installers are published on the [Releases page](https://github.com/Happyuky7/Vtu
 
 | Platform | File |
 | --- | --- |
-| Windows 10/11 (x64) | `Vtuber-Lithing_1.0.0_x64-setup.exe` |
-| Windows 10/11 (x64), silent or managed installs | `Vtuber-Lithing_1.0.0_x64.msi` |
-| Linux (x64), any distribution | `Vtuber-Lithing_1.0.0_amd64.AppImage` |
-| Linux (x64), Debian/Ubuntu | `Vtuber-Lithing_1.0.0_amd64.deb` |
-| Linux (x64), Fedora/openSUSE | `Vtuber-Lithing-1.0.0-1.x86_64.rpm` |
-| Android (arm64) | `Vtuber-Lithing_1.0.0_arm64.apk` |
+| Windows 10/11 (x64) | `Vtuber-Lithing_1.1.0_x64-setup.exe` |
+| Windows 10/11 (x64), silent or managed installs | `Vtuber-Lithing_1.1.0_x64.msi` |
+| Linux (x64), any distribution | `Vtuber-Lithing_1.1.0_amd64.AppImage` |
+| Linux (x64), Debian/Ubuntu | `Vtuber-Lithing_1.1.0_amd64.deb` |
+| Linux (x64), Fedora/openSUSE | `Vtuber-Lithing-1.1.0-1.x86_64.rpm` |
+| Android (arm64) | `Vtuber-Lithing_1.1.0_arm64.apk` |
 
 The same official installers are also on [itch.io](https://happy7.itch.io/vtuber-lithing) and [BOOTH](https://happyuky7.booth.pm/items/9225081).
 
@@ -72,6 +72,9 @@ The Windows installer is not code-signed yet, so SmartScreen may show an "unknow
 - **Perfect Sync**: avatars that ship face-tracking shape keys (ARKit / VRoid Perfect Sync, SRanipal or VRCFaceTracking Unified Expressions names) are detected and their shapes driven directly, including cheek puff, jaw sideways and the tongue, which is read from the camera image.
 - **Microphone mouth** assistance, usable on its own in the ultra-light mouth-only mode.
 - **Hand tracking** for one or two hands: arms placed with IK in front of the body, wrist orientation and per-joint finger bending.
+- **Calibration profiles**: save the tracking calibration per situation (day, night, glasses…) and switch in one click.
+- **VRM animations**: import `.vrma` clips per avatar and play them over tracking from a hotkey.
+- **VRChat (OSC, Beta)**: send your webcam face tracking to VRChat on desktop as VRCFaceTracking parameters; with VRChat on the same PC the app follows the worn avatar's own parameters.
 - **Accessory Studio**: attach props to the head, hands, chest or scene and edit them in a 3D scene view.
 - **Stream ready**: transparent or chroma-key backgrounds for OBS, Stream mode, and an on-demand virtual camera for Discord and conferencing apps (Windows; requires the OBS virtual camera driver).
 - **Camera privacy**: before any view shows your real camera image (the Debug tab's camera and mouth crop, the Android phone-camera preview), the app warns that your face will be visible on screen and in any capture of the window; tick **Don't ask again** or turn off **Settings → Privacy → Warn before showing my camera image** to skip it.
@@ -79,7 +82,8 @@ The Windows installer is not code-signed yet, so SmartScreen may show an "unknow
 - **Portable settings**: export an avatar's settings to JSON and import them into another avatar or a newer version of the model, or export everything, including devices and app-wide settings.
 - **Performance presets** for low-end PCs, gaming streams, balanced use and high quality.
 - **Modules and plugins**: official modules ship with the app and update with it (accessories, collisions, throwables, stream integrations, virtual camera, SDK explorer); third-party plugins built with the Vtuber-Lithing SDK install from ZIP files and get their own **Plugins** tab.
-- **Updates**: the app checks the project's update server for a newer official release; **Update now** downloads it, checks its signature and installs it (Windows installer, Linux AppImage and Android). Nothing is installed without asking, and the check can be turned off in Settings.
+- **Accessibility**: reduced motion and a global text size (on Android it can follow the system).
+- **Updates**: the app checks the project's update server for a newer official release (**Stable** or **Beta** channel); **Update now** downloads it, checks its signature and installs it (Windows installer, Linux AppImage and Android). Nothing is installed without asking, and the check can be turned off in Settings.
 - **Languages**: English, Spanish, Portuguese (Brazil), French, German, Italian, Japanese, Korean, Russian and Simplified Chinese.
 
 ## Quick start
@@ -197,7 +201,7 @@ scripts/                    Development and asset synchronization scripts
 
 ## Extension SDK
 
-The application contains only the extension runtime. SDK source, documentation, TypeScript examples, locale templates and packaged samples are published in the [vtuber-lithing-sdk](https://github.com/Happyuky7/vtuber-lithing-sdk) repository as the `vtuber-lithing-sdk` package, with ready-to-build plugins on the [examples repository](https://github.com/Happyuky7/vtuber-lithing-sdk-examples) and the full guide on the website. Each third-party extension must provide its own `locales/en.json` fallback and may include additional languages. The runtime contract is versioned (`api.sdkVersion`, currently 1.0.0); plugins declare the version they need with `sdkVersion` in their manifest.
+The application contains only the extension runtime. SDK source, documentation, TypeScript examples, locale templates and packaged samples are published in the [vtuber-lithing-sdk](https://github.com/Happyuky7/vtuber-lithing-sdk) repository as the `vtuber-lithing-sdk` package, with ready-to-build plugins on the [examples repository](https://github.com/Happyuky7/vtuber-lithing-sdk-examples) and the full guide on the website. Each third-party extension must provide its own `locales/en.json` fallback and may include additional languages. The runtime contract is versioned (`api.sdkVersion`, currently 1.1.0); plugins declare the version they need with `sdkVersion` in their manifest.
 
 ## Security notice
 

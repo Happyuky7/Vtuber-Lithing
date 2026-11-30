@@ -1,8 +1,9 @@
 //! Self-update through the project's update server, with two signing keys.
 //!
-//! The app asks only updater.vtuber-lithing.happyuky7.com for latest.json (the project
-//! publishes official releases there, never pre-releases); the installers it names are
-//! downloaded from GitHub Releases and installed only when their signature matches.
+//! The app asks only updater.vtuber-lithing.happyuky7.com for its manifests: latest.json
+//! (stable releases) and, for users on the Beta channel, beta.json too (pre-releases such
+//! as 1.1.0-beta.1); the installers they name are downloaded from GitHub Releases and
+//! installed only when their signature matches.
 //!
 //! Every release is signed with the **primary** key. The **emergency** key is kept
 //! offline and signs only two notices (scripts/updater-keys.mjs):
@@ -36,6 +37,35 @@ mod trust {
     pub const EMERGENCY_KEY: &str = include_str!("../updater-keys/emergency.pub");
 
     pub const ENDPOINT: &str = "https://updater.vtuber-lithing.happyuky7.com/latest.json";
+    /// Pre-releases, read only on the Beta channel.
+    pub const BETA_ENDPOINT: &str = "https://updater.vtuber-lithing.happyuky7.com/beta.json";
+
+    /// The manifest this channel installs from, with its text. Beta reads both and keeps the
+    /// newer one, so a beta user still gets the stable release that follows a beta. A missing
+    /// beta.json (no beta published) is not an error: stable is used.
+    pub fn channel_manifest(beta: bool) -> Option<(&'static str, String)> {
+        let stable = fetch_small(ENDPOINT).map(|text| (ENDPOINT, text));
+        if !beta {
+            return stable;
+        }
+        let beta = fetch_small(BETA_ENDPOINT).filter(|text| manifest_version(text).is_some()).map(|text| (BETA_ENDPOINT, text));
+        pick_channel(stable, beta)
+    }
+
+    fn manifest_version(text: &str) -> Option<String> {
+        serde_json::from_str::<serde_json::Value>(text).ok()?["version"].as_str().map(str::to_string)
+    }
+
+    /// The newer of the stable and beta manifests; either may be missing.
+    pub fn pick_channel(stable: Option<(&'static str, String)>, beta: Option<(&'static str, String)>) -> Option<(&'static str, String)> {
+        match (stable, beta) {
+            (Some(stable), Some(beta)) => {
+                let beta_is_newer = newer(&manifest_version(&beta.1).unwrap_or_default(), &manifest_version(&stable.1).unwrap_or_default());
+                Some(if beta_is_newer { beta } else { stable })
+            }
+            (stable, beta) => beta.or(stable),
+        }
+    }
     /// Where a revocation is published: three hosts, so blocking one or two is not enough.
     const REVOCATION_URLS: [&str; 3] = [
         "https://updater.vtuber-lithing.happyuky7.com/revocation.sig",
@@ -146,26 +176,58 @@ mod trust {
         pub key: &'static str,
     }
 
-    /// Release order of two `x.y.z` versions; anything after `-` or `+` is ignored (only
-    /// official releases are published). Used by Android; desktop uses Tauri's updater.
+    /// Semantic-version order of two releases (`1.1.0` > `1.1.0-beta.10` > `1.1.0-beta.2`);
+    /// build metadata after `+` is ignored. Picks a channel's manifest, and Android's update
+    /// check; desktop installs through Tauri's updater, which compares the same way.
     pub fn newer(candidate: &str, current: &str) -> bool {
-        let parts = |version: &str| -> Vec<u64> {
-            version.trim_start_matches('v').split(['-', '+']).next().unwrap_or("").split('.').map(|part| part.parse().unwrap_or(0)).collect()
+        compare(candidate, current) == std::cmp::Ordering::Greater
+    }
+
+    fn compare(a: &str, b: &str) -> std::cmp::Ordering {
+        use std::cmp::Ordering;
+        let split = |version: &str| -> (Vec<u64>, Option<String>) {
+            let version = version.trim().trim_start_matches('v').split('+').next().unwrap_or("");
+            let (core, pre) = version.split_once('-').map_or((version, None), |(core, pre)| (core, Some(pre.to_string())));
+            (core.split('.').map(|part| part.parse().unwrap_or(0)).collect(), pre)
         };
-        let (a, b) = (parts(candidate), parts(current));
-        for index in 0..a.len().max(b.len()) {
-            let (x, y) = (a.get(index).copied().unwrap_or(0), b.get(index).copied().unwrap_or(0));
-            if x != y {
-                return x > y;
+        let ((a_core, a_pre), (b_core, b_pre)) = (split(a), split(b));
+        for index in 0..a_core.len().max(b_core.len()) {
+            let order = a_core.get(index).copied().unwrap_or(0).cmp(&b_core.get(index).copied().unwrap_or(0));
+            if order != Ordering::Equal {
+                return order;
             }
         }
-        false
+        match (a_pre, b_pre) {
+            (None, None) => Ordering::Equal,
+            // A release sorts after its own pre-releases.
+            (None, Some(_)) => Ordering::Greater,
+            (Some(_), None) => Ordering::Less,
+            (Some(a), Some(b)) => {
+                let (a, b): (Vec<&str>, Vec<&str>) = (a.split('.').collect(), b.split('.').collect());
+                for index in 0..a.len().max(b.len()) {
+                    let order = match (a.get(index), b.get(index)) {
+                        (None, _) => Ordering::Less,
+                        (_, None) => Ordering::Greater,
+                        (Some(x), Some(y)) => match (x.parse::<u64>(), y.parse::<u64>()) {
+                            (Ok(x), Ok(y)) => x.cmp(&y),
+                            (Ok(_), Err(_)) => Ordering::Less,
+                            (Err(_), Ok(_)) => Ordering::Greater,
+                            (Err(_), Err(_)) => x.cmp(y),
+                        },
+                    };
+                    if order != Ordering::Equal {
+                        return order;
+                    }
+                }
+                Ordering::Equal
+            }
+        }
     }
 }
 
 #[cfg(desktop)]
 mod desktop {
-    use super::trust::{self, UpdateSummary, EMERGENCY_KEY, ENDPOINT, PRIMARY_KEY};
+    use super::trust::{self, UpdateSummary, EMERGENCY_KEY, PRIMARY_KEY};
     use std::sync::Mutex;
     use std::time::Duration;
     use tauri::{AppHandle, Emitter, Manager, Runtime, State};
@@ -186,9 +248,9 @@ mod desktop {
     /// Errors reach the page as `<code>: <detail>`. Codes: `unsupported` (this build does not
     /// update itself), `paused` (stopped for security by the project), `unreachable` (the
     /// update server did not answer and no pause is published), `verification` (a signature
-    /// or version did not match: nothing was installed).
+    /// or version did not match: nothing was installed). `channel` is `beta` to include pre-releases.
     #[tauri::command]
-    pub async fn update_check<R: Runtime>(app: AppHandle<R>, pending: State<'_, PendingUpdate>) -> Result<Option<UpdateSummary>, String> {
+    pub async fn update_check<R: Runtime>(app: AppHandle<R>, pending: State<'_, PendingUpdate>, channel: Option<String>) -> Result<Option<UpdateSummary>, String> {
         if !trust::self_update() {
             return Err("unsupported: this build does not update itself".into());
         }
@@ -200,16 +262,20 @@ mod desktop {
         // Tauri's platform keys in latest.json: windows-x86_64, linux-x86_64.
         let platform = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
         let current = app.package_info().version.to_string();
-        if let Some(text) = tauri::async_runtime::spawn_blocking(|| trust::fetch_small(ENDPOINT)).await.ok().flatten() {
-            if let Some(version) = trust::manual_release(&text, &platform, &current) {
-                return Err(format!("manual: {version} is installed from the download page"));
-            }
+        let beta = channel.as_deref() == Some("beta");
+        let (endpoint, text) = tauri::async_runtime::spawn_blocking(move || trust::channel_manifest(beta))
+            .await
+            .ok()
+            .flatten()
+            .ok_or("unreachable: the update server did not answer")?;
+        if let Some(version) = trust::manual_release(&text, &platform, &current) {
+            return Err(format!("manual: {version} is installed from the download page"));
         }
         let key = if revoked { EMERGENCY_KEY } else { PRIMARY_KEY };
         let updater = app
             .updater_builder()
             .pubkey(key.trim())
-            .endpoints(vec![ENDPOINT.parse().map_err(|error| format!("unsupported: {error}"))?])
+            .endpoints(vec![endpoint.parse().map_err(|error| format!("unsupported: {error}"))?])
             .map_err(|error| format!("unsupported: {error}"))?
             .timeout(Duration::from_secs(10))
             .build()
@@ -258,7 +324,7 @@ pub use desktop::*;
 /// Android: the same checks, then the APK goes to the system installer (AppUpdatePlugin.kt).
 #[cfg(target_os = "android")]
 mod android {
-    use super::trust::{self, UpdateSummary, EMERGENCY_KEY, ENDPOINT, PRIMARY_KEY};
+    use super::trust::{self, UpdateSummary, EMERGENCY_KEY, PRIMARY_KEY};
     use std::io::{Read, Write};
     use std::sync::Mutex;
     use std::time::Duration;
@@ -308,7 +374,7 @@ mod android {
     }
 
     #[tauri::command]
-    pub async fn update_check(app: AppHandle<Wry>, pending: State<'_, PendingUpdate>) -> Result<Option<UpdateSummary>, String> {
+    pub async fn update_check(app: AppHandle<Wry>, pending: State<'_, PendingUpdate>, channel: Option<String>) -> Result<Option<UpdateSummary>, String> {
         if !trust::self_update() {
             return Err("unsupported: this build does not update itself".into());
         }
@@ -316,7 +382,8 @@ mod android {
             return Err("paused: updates are paused for security by the Vtuber-Lithing project".into());
         }
         let revoked = trust::primary_revoked(&app).await;
-        let manifest = tauri::async_runtime::spawn_blocking(|| trust::fetch_small(ENDPOINT))
+        let beta = channel.as_deref() == Some("beta");
+        let (_, manifest) = tauri::async_runtime::spawn_blocking(move || trust::channel_manifest(beta))
             .await
             .ok()
             .flatten()
@@ -414,7 +481,7 @@ pub async fn update_install() -> Result<(), String> {
 
 #[cfg(all(test, desktop))]
 mod tests {
-    use super::trust::{newer, verify_notice, PAUSE_MESSAGE};
+    use super::trust::{newer, pick_channel, verify_notice, PAUSE_MESSAGE};
 
     #[test]
     fn a_notice_needs_a_real_signature() {
@@ -454,5 +521,26 @@ mod tests {
         assert!(newer("v2.0.0", "1.99.0"));
         assert!(!newer("1.0.0", "1.0.0"));
         assert!(!newer("0.9.9", "1.0.0"));
+    }
+
+    #[test]
+    fn pre_releases_compare_as_semver() {
+        assert!(newer("1.1.0", "1.1.0-beta.2"));
+        assert!(newer("1.1.0-beta.10", "1.1.0-beta.2"));
+        assert!(newer("1.1.0-beta.1", "1.0.0"));
+        assert!(newer("1.1.0-rc.1", "1.1.0-beta.3"));
+        assert!(!newer("1.1.0-beta.1", "1.1.0"));
+        assert!(!newer("1.0.0+build.5", "1.0.0"));
+    }
+
+    #[test]
+    fn beta_channel_keeps_the_newer_manifest() {
+        let manifest = |url: &'static str, version: &str| Some((url, format!(r#"{{"version":"{version}"}}"#)));
+        let pick = |stable, beta| pick_channel(stable, beta).map(|(url, _)| url);
+        assert_eq!(pick(manifest("stable", "1.0.0"), manifest("beta", "1.1.0-beta.1")), Some("beta"));
+        // The stable release that follows a beta reaches beta users too.
+        assert_eq!(pick(manifest("stable", "1.1.0"), manifest("beta", "1.1.0-beta.3")), Some("stable"));
+        assert_eq!(pick(manifest("stable", "1.0.0"), None), Some("stable"));
+        assert_eq!(pick(None, manifest("beta", "1.1.0-beta.1")), Some("beta"));
     }
 }

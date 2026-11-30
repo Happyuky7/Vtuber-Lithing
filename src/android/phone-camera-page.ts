@@ -1,6 +1,8 @@
 import { askConfirm } from '../app/notice';
+import { icon } from '../app/icons';
 import { scanQrCode } from './qr-scanner';
 import { cameraImageAllowed, confirmCameraImage, onCameraImageRevoked } from '../app/camera-privacy';
+import { claimCamera } from './camera-claim';
 import type { Translate, TranslationKey } from '../locales';
 import {
   openPhoneCamera, phoneCameraResolutions, phoneCameraSupported, PhoneCameraSession, PHONE_LINK_DEFAULT_PORT,
@@ -79,7 +81,9 @@ export function installPhoneCameraPage(root: HTMLElement, t: Translate): PhoneCa
   // ---- Home entry, styled like the quick settings card above it.
   const entry = document.createElement('button');
   entry.type = 'button';
-  entry.className = 'm-phone-cam-entry';
+  // The bottom navigation's "PC camera" tab opens the page now (mobile-home.ts); the
+  // card stays for anything that still clicks it, out of sight.
+  entry.className = 'm-phone-cam-entry m-hidden';
   entry.innerHTML = `<span class="m-quick-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="7" height="14" rx="1.6"/><path d="M6.5 16h.01"/><rect x="13" y="6" width="8" height="6" rx="1"/><path d="M15.5 15h3M17 12v3"/><circle cx="6.5" cy="9.5" r="1.6"/></svg></span><span><strong>${t('phoneCamEntry')}</strong><small>${t('phoneCamEntryHint')}</small></span><i></i>`;
   const anchor = shell.querySelector('.m-quick-config') ?? shell.querySelector('.home-actions');
   if (anchor) anchor.after(entry);
@@ -98,7 +102,7 @@ export function installPhoneCameraPage(root: HTMLElement, t: Translate): PhoneCa
   page.setAttribute('aria-labelledby', 'phone-cam-title');
   page.innerHTML = `
     <header class="m-settings-bar">
-      <button type="button" class="m-back-chevron" aria-label="${t('back')}">‹</button>
+      <button type="button" class="m-back-chevron m-icon-button" aria-label="${t('back')}">${icon('back')}</button>
       <div><h1 id="phone-cam-title">${t('phoneCamTitle')}</h1><p>${t('phoneCamSubtitle')}</p></div>
     </header>
     <div class="m-phone-cam-body">
@@ -223,6 +227,8 @@ export function installPhoneCameraPage(root: HTMLElement, t: Translate): PhoneCa
     render();
     stopStream();
     try {
+      // Native tracking holds the camera in the app; it lets go before the WebView opens it.
+      await claimCamera();
       stream = await openPhoneCamera(facing, resolution, frameRate);
       video.srcObject = stream;
       void video.play().catch(() => undefined);

@@ -365,6 +365,25 @@ pub async fn get_app_paths(app: tauri::AppHandle) -> Result<AppPaths, String> {
     })
 }
 
+/// Opens one of the app's own folders (Settings → Storage) in the system file manager. Only these
+/// three, named by kind: the page cannot open any other path.
+#[tauri::command]
+pub async fn open_app_folder(app: tauri::AppHandle, kind: String) -> Result<(), String> {
+    let folder = match kind.as_str() {
+        "installation" => std::env::current_exe().map_err(|error| error.to_string())?.parent().map(PathBuf::from).ok_or("unavailable")?,
+        "data" => crate::app_storage::data_dir(&app)?,
+        "extensions" => crate::public_storage::extensions_dir(&app)?,
+        _ => return Err("Unknown folder.".into()),
+    };
+    #[cfg(desktop)]
+    return tauri_plugin_opener::open_path(folder, None::<&str>).map_err(|error| error.to_string());
+    #[cfg(not(desktop))]
+    {
+        let _ = folder;
+        Err("unsupported".into())
+    }
+}
+
 /// Runs on a worker thread: a sync command would run on the main thread, and a cold PowerShell
 /// start takes seconds on slower machines, freezing the window during the first-run tutorial.
 #[tauri::command]

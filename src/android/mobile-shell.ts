@@ -2,17 +2,18 @@ import type { Translate } from '../locales';
 import { shortNavLabel } from './mobile-home';
 import type { TouchControls } from './touch-controls';
 import { setAppState } from '../app/host-state';
+import { icon, type IconName } from '../app/icons';
 import {
   isSceneActive, loadRecordingPreferences, recordingBitrate, recordingFrameSize, recordingSupported, saveRecording, saveRecordingPreferences,
   setSceneMode, startSceneRecording, type RecordingPreferences, type SceneRecording
 } from './scene-mode';
 
-const icons: Record<string, string> = {
-  tracking: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></svg>',
-  expressions: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h.01M15 9.5h.01"/></svg>',
-  avatar: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7"/></svg>',
-  modules: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>',
-  stream: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 11l5-3v8l-5-3z"/></svg>'
+const navIcons: Record<string, IconName> = {
+  tracking: 'tracking',
+  expressions: 'expressions',
+  avatar: 'avatar',
+  modules: 'modules',
+  stream: 'scene'
 };
 
 /** Panels whose controls only exist on a desktop window. */
@@ -123,15 +124,22 @@ export function createMobileShell(root: HTMLElement, t: Translate, touch?: Touch
   const title = document.createElement('strong');
   title.className = 'm-appbar-title';
   title.textContent = 'Vtuber-Lithing';
-  if (backButton) appBar.append(backButton);
+  if (backButton) {
+    // "<- Back" becomes the usual arrow; ui.ts never rewrites this label.
+    backButton.classList.add('m-icon-button');
+    backButton.innerHTML = icon('back');
+    backButton.setAttribute('aria-label', t('back'));
+    appBar.append(backButton);
+  }
   appBar.append(title);
   const saveState = root.querySelector<HTMLElement>('#save-state');
   if (saveState) appBar.append(saveState);
   const burger = document.createElement('button');
   burger.type = 'button';
-  burger.className = 'm-burger';
-  burger.setAttribute('aria-label', t('menu'));
-  burger.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+  burger.className = 'm-burger m-icon-button';
+  burger.setAttribute('aria-label', t('mMoreOptions'));
+  burger.setAttribute('aria-haspopup', 'menu');
+  burger.innerHTML = icon('more');
   appBar.append(burger);
   root.append(appBar);
 
@@ -149,13 +157,19 @@ export function createMobileShell(root: HTMLElement, t: Translate, touch?: Touch
 
   // Three positions rather than two: at `peek` the avatar stays visible while a
   // slider is being dragged, which is the whole point of a sheet on a phone.
+  // Every position is a transform of the same full-height sheet (mobile-native.css),
+  // so moving between them never re-lays out the panel, and a drag can follow the
+  // finger and hand over to the same transition.
   type SheetState = 'closed' | 'peek' | 'full';
   let sheetState: SheetState = 'closed';
   const sheetOpen = () => sheetState !== 'closed';
   const setSheet = (state: SheetState | boolean) => {
+    const previous = sheetState;
     sheetState = state === true ? 'peek' : state === false ? 'closed' : state;
+    if (previous === 'closed' && sheetState !== 'closed') sidebar.scrollTop = 0;
     sidebar.classList.toggle('m-sheet-peek', sheetState === 'peek');
     sidebar.classList.toggle('m-sheet-open', sheetState === 'full');
+    handle.setAttribute('aria-expanded', String(sheetState === 'full'));
     // Only the full sheet takes over the screen, so only it gets a scrim.
     scrim.classList.toggle('m-scrim-visible', sheetState === 'full');
     document.body.classList.toggle('m-sheet-locked', sheetState === 'full');
@@ -163,44 +177,185 @@ export function createMobileShell(root: HTMLElement, t: Translate, touch?: Touch
   setSheet('closed');
 
   on(scrim, 'click', () => setSheet('peek'));
-  on(handle, 'click', () => setSheet(sheetState === 'full' ? 'peek' : 'closed'));
 
-  // Drag the handle to dismiss -- downwards for the bottom sheet, sideways once
-  // landscape has turned it into a right-hand panel.
+  // ---- Dragging: from the handle in any direction, and from the content when
+  // it is scrolled to the top (down to collapse, or up from peek to expand) --
+  // the way an Android bottom sheet hands a gesture between itself and its list.
   const sidePanel = () => matchMedia('(orientation: landscape) and (max-height: 560px)').matches;
-  let dragStart: number | undefined;
-  let dragAxis: 'x' | 'y' = 'y';
-  const dragPosition = (event: PointerEvent) => (dragAxis === 'x' ? event.clientX : event.clientY);
-  on(handle, 'pointerdown', (event) => {
-    dragAxis = sidePanel() ? 'x' : 'y';
-    dragStart = dragPosition(event as PointerEvent);
-    handle.setPointerCapture((event as PointerEvent).pointerId);
-  });
-  on(handle, 'pointermove', (event) => {
-    if (dragStart === undefined) return;
-    const raw = dragPosition(event as PointerEvent) - dragStart;
-    // Sideways can only close; vertically the sheet can also be pulled up to full.
-    const delta = dragAxis === 'x' ? Math.max(0, raw) : raw;
-    sidebar.style.transform = dragAxis === 'x' ? `translateX(${delta}px)` : `translateY(${delta}px)`;
-  });
-  const endDrag = (event: Event) => {
-    if (dragStart === undefined) return;
-    const delta = dragPosition(event as PointerEvent) - dragStart;
-    dragStart = undefined;
-    sidebar.style.transform = '';
+  const reducedMotionOn = () => document.documentElement.hasAttribute('data-reduced-motion');
+  /** Where each state puts the sheet, as a translateY in pixels (0 = fully open). */
+  const offsetOf = (state: SheetState) => {
+    const height = sidebar.offsetHeight;
+    if (state === 'full') return 0;
+    if (state === 'closed') return height + 8;
+    // Matches .m-sheet-peek in mobile-native.css: 44dvh of the sheet shows.
+    return Math.max(0, height - Math.min(height, window.innerHeight * 0.44));
+  };
+  /** The sheet's translate right now, mid-transition included, so a grab never jumps. */
+  const currentOffset = () => {
+    const transform = getComputedStyle(sidebar).transform;
+    if (!transform || transform === 'none') return 0;
+    const matrix = new DOMMatrixReadOnly(transform);
+    return sidePanel() ? matrix.m41 : matrix.m42;
+  };
+
+  interface SheetDrag { fromHandle: boolean; startX: number; startY: number; startOffset: number; samples: Array<[number, number]>; active: boolean; moved: boolean; }
+  let drag: SheetDrag | undefined;
+  let suppressHandleClick = false;
+  const dragSlop = 6;
+
+  const beginDrag = () => {
+    if (!drag) return;
+    drag.active = true;
+    drag.startOffset = currentOffset();
+    sidebar.classList.add('m-sheet-dragging');
+    scrim.classList.add('m-scrim-dragging');
+  };
+  const moveDrag = (x: number, y: number) => {
+    if (!drag?.active) return;
     if (sidePanel()) {
-      if (delta > 90) setSheet('closed');
+      // Sideways the panel can only be pushed out.
+      sidebar.style.transform = `translateX(${Math.max(0, drag.startOffset + x - drag.startX)}px)`;
       return;
     }
-    if (delta < -50) { setSheet('full'); return; }
-    if (delta > 50) setSheet(sheetState === 'full' ? 'peek' : 'closed');
+    let offset = drag.startOffset + y - drag.startY;
+    // Past fully open the sheet resists, like an overscrolled list.
+    if (offset < 0) offset = -Math.min(48, Math.sqrt(-offset) * 4);
+    sidebar.style.transform = `translateY(${offset}px)`;
+    const peek = offsetOf('peek');
+    scrim.style.opacity = String(peek > 0 ? Math.min(1, Math.max(0, (peek - offset) / peek)) : 0);
+    drag.samples.push([performance.now(), offset]);
+    if (drag.samples.length > 6) drag.samples.shift();
   };
-  on(handle, 'pointerup', endDrag);
-  on(handle, 'pointercancel', endDrag);
+  const endDrag = (x: number, y: number) => {
+    const current = drag;
+    drag = undefined;
+    if (!current?.active) return;
+    sidebar.classList.remove('m-sheet-dragging');
+    scrim.classList.remove('m-scrim-dragging');
+    scrim.style.opacity = '';
+    if (current.moved) {
+      suppressHandleClick = true;
+      window.setTimeout(() => { suppressHandleClick = false; }, 350);
+    }
+    if (sidePanel()) {
+      sidebar.style.transform = '';
+      if (x - current.startX > 90) setSheet('closed');
+      return;
+    }
+    const offset = currentOffset();
+    // Velocity over the last few moves, in px/ms (positive = downwards).
+    const first = current.samples[0];
+    const last = current.samples[current.samples.length - 1];
+    const velocity = first && last && last[0] > first[0] ? (last[1] - first[1]) / (last[0] - first[0]) : 0;
+    // A fling carries on for a while: aim at where it would come to rest, not where the finger let go.
+    const projected = offset + velocity * 220;
+    const states: SheetState[] = ['full', 'peek', 'closed'];
+    let target = states.reduce((best, state) => (Math.abs(offsetOf(state) - projected) < Math.abs(offsetOf(best) - projected) ? state : best), sheetState);
+    // A deliberate flick always moves at least one step.
+    if (Math.abs(velocity) > 0.6 && target === sheetState && Math.abs(y - current.startY) > 24) {
+      const index = states.indexOf(sheetState) + (velocity > 0 ? 1 : -1);
+      target = states[Math.min(states.length - 1, Math.max(0, index))];
+    }
+    // The faster the flick, the shorter the settle, within what still reads as motion.
+    const distance = Math.abs(offsetOf(target) - offset);
+    if (Math.abs(velocity) > 0.3 && !reducedMotionOn()) {
+      sidebar.style.transitionDuration = `${Math.round(Math.min(380, Math.max(180, (distance / Math.abs(velocity)) * 1.6)))}ms`;
+    }
+    sidebar.style.transform = '';
+    setSheet(target);
+  };
+  on(sidebar, 'transitionend', (event) => { if (event.target === sidebar) sidebar.style.transitionDuration = ''; });
+
+  /** Whether something between the touch and the sheet can still scroll that way itself. */
+  const innerScrolls = (target: EventTarget | null, downwards: boolean) => {
+    for (let node = target instanceof Element ? target : null; node && node !== sidebar; node = node.parentElement) {
+      if (!(node instanceof HTMLElement) || node.scrollHeight <= node.clientHeight + 1) continue;
+      const overflow = getComputedStyle(node).overflowY;
+      if (overflow !== 'auto' && overflow !== 'scroll') continue;
+      if (downwards ? node.scrollTop > 0 : node.scrollTop + node.clientHeight < node.scrollHeight - 1) return true;
+    }
+    return false;
+  };
+
+  on(sidebar, 'touchstart', (event) => {
+    const touches = (event as TouchEvent).touches;
+    const touch = touches[0];
+    drag = undefined;
+    if (touches.length !== 1 || !touch || sheetState === 'closed') return;
+    const fromHandle = handle.contains(event.target as Node);
+    // Fields and selects own their gestures; a landscape side panel drags from its handle only.
+    if (!fromHandle && (sidePanel() || (event.target as Element).closest?.('input:not([type="range"]), textarea, select'))) return;
+    drag = { fromHandle, startX: touch.clientX, startY: touch.clientY, startOffset: 0, samples: [], active: false, moved: false };
+  }, { passive: true });
+  on(sidebar, 'touchmove', (event) => {
+    const touchEvent = event as TouchEvent;
+    const touch = touchEvent.touches[0];
+    if (!drag || !touch) return;
+    if (!drag.active) {
+      const dx = touch.clientX - drag.startX;
+      const dy = touch.clientY - drag.startY;
+      if (Math.hypot(dx, dy) < dragSlop) return;
+      drag.moved = true;
+      if (!drag.fromHandle) {
+        const wanted = Math.abs(dy) > Math.abs(dx) && sidebar.scrollTop <= 0 && !innerScrolls(event.target, dy > 0) && (dy > 0 || sheetState === 'peek');
+        // Once the browser is scrolling, the move can no longer be taken back: leave it to the list.
+        if (!wanted || !touchEvent.cancelable) { drag = undefined; return; }
+      }
+      beginDrag();
+    }
+    if (touchEvent.cancelable) touchEvent.preventDefault();
+    moveDrag(touch.clientX, touch.clientY);
+  }, { passive: false });
+  const onTouchEnd = (event: Event) => {
+    if (!drag) return;
+    const touch = (event as TouchEvent).changedTouches[0];
+    endDrag(touch?.clientX ?? drag.startX, touch?.clientY ?? drag.startY);
+  };
+  on(sidebar, 'touchend', onTouchEnd);
+  on(sidebar, 'touchcancel', onTouchEnd);
+
+  // A mouse (DeX, or the desktop preview of this layout) drags the handle.
+  on(handle, 'pointerdown', (event) => {
+    const pointer = event as PointerEvent;
+    if (pointer.pointerType !== 'mouse' || sheetState === 'closed') return;
+    drag = { fromHandle: true, startX: pointer.clientX, startY: pointer.clientY, startOffset: 0, samples: [], active: false, moved: false };
+    handle.setPointerCapture(pointer.pointerId);
+    beginDrag();
+  });
+  on(handle, 'pointermove', (event) => {
+    const pointer = event as PointerEvent;
+    if (pointer.pointerType !== 'mouse' || !drag?.active) return;
+    if (Math.hypot(pointer.clientX - drag.startX, pointer.clientY - drag.startY) >= dragSlop) drag.moved = true;
+    moveDrag(pointer.clientX, pointer.clientY);
+  });
+  const onPointerEnd = (event: Event) => {
+    const pointer = event as PointerEvent;
+    if (pointer.pointerType === 'mouse' && drag) endDrag(pointer.clientX, pointer.clientY);
+  };
+  on(handle, 'pointerup', onPointerEnd);
+  on(handle, 'pointercancel', onPointerEnd);
+
+  // A tap (or Enter) on the handle switches between half and full height, as on
+  // Android; closing is a drag down, the scrim, Back or the active tab.
+  on(handle, 'click', () => {
+    if (suppressHandleClick) return;
+    if (sidePanel()) { setSheet('closed'); return; }
+    setSheet(sheetState === 'full' ? 'peek' : 'full');
+  });
 
   // The desktop HUD labels this button with its keyboard shortcut, meaningless on a phone.
-  const centerButton = root.querySelector<HTMLButtonElement>('#hud-center');
-  if (centerButton) centerButton.textContent = t('centerShort');
+  // The HUD becomes a column of round icon buttons; each keeps its text as its name.
+  const hudIcons: Array<[string, IconName]> = [['#hud-save', 'save'], ['#hud-calibrate', 'target'], ['#hud-reset', 'resetPose'], ['#hud-center', 'center']];
+  for (const [selector, name] of hudIcons) {
+    const button = root.querySelector<HTMLButtonElement>(selector);
+    if (!button) continue;
+    const label = (button.dataset.hudLabel ?? button.textContent ?? '').trim();
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    button.classList.add('m-hud-icon');
+    button.insertAdjacentHTML('afterbegin', icon(name, 'ui-icon m-hud-glyph'));
+  }
 
   // ---- Bottom navigation, proxying the existing sidebar tabs.
   const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-sidebar-tab]')]
@@ -215,7 +370,7 @@ export function createMobileShell(root: HTMLElement, t: Translate, touch?: Touch
     item.dataset.navTab = key;
     // "Avatar expressions" would shorten to the same word as the Avatar tab.
     const caption = key === 'stream' ? t('sceneTab') : key === 'expressions' ? t('expressionsTab') : shortNavLabel(tab.textContent ?? '');
-    item.innerHTML = `${icons[key] ?? icons.modules}<span>${caption}</span>`;
+    item.innerHTML = `${icon(navIcons[key] ?? 'modules')}<span>${caption}</span>`;
     on(item, 'click', () => {
       // Tapping the tab you are already on closes the sheet, the way a bottom
       // bar normally toggles.
@@ -225,13 +380,16 @@ export function createMobileShell(root: HTMLElement, t: Translate, touch?: Touch
       }
       tab.click();
       root.querySelectorAll('.m-nav-item').forEach((node) => node.classList.toggle('m-nav-active', node === item));
-      setSheet('peek');
+      title.textContent = caption;
+      // An open sheet keeps its height; a closed one opens halfway.
+      setSheet(sheetOpen() ? sheetState : 'peek');
       sidebar.scrollTop = 0;
     });
     nav.append(item);
   }
   root.append(nav);
   nav.querySelector('.m-nav-item')?.classList.add('m-nav-active');
+  title.textContent = nav.querySelector('.m-nav-item span')?.textContent ?? title.textContent;
 
   // ---- Scene mode: reuse the existing stream toggle, add wake lock + recording.
   const streamButton = root.querySelector<HTMLButtonElement>('#stream-mode');
@@ -240,8 +398,8 @@ export function createMobileShell(root: HTMLElement, t: Translate, touch?: Touch
   const sceneBar = document.createElement('div');
   sceneBar.className = 'm-scene-bar';
   sceneBar.innerHTML = `
-    <button type="button" class="m-scene-exit">${t('exitScene')}</button>
-    <button type="button" class="m-scene-background"></button>
+    <button type="button" class="m-scene-exit" aria-label="${t('exitScene')}" title="${t('exitScene')}">${icon('close')}</button>
+    <button type="button" class="m-scene-background">${icon('background')}<span></span></button>
     <button type="button" class="m-scene-record"><span class="m-rec-dot"></span><span class="m-rec-label">${t('startRecording')}</span></button>
     <span class="m-scene-timer" hidden>00:00</span>`;
   root.append(sceneBar);
@@ -257,7 +415,8 @@ export function createMobileShell(root: HTMLElement, t: Translate, touch?: Touch
   let recordBackground = false;
   try { recordBackground = localStorage.getItem(backgroundKey) === 'color'; } catch { /* private storage unavailable */ }
   const syncBackgroundButton = () => {
-    backgroundButton.textContent = recordBackground ? t('recordingWithBackground') : t('recordingNoBackground');
+    backgroundButton.querySelector('span')!.textContent = recordBackground ? t('recordingWithBackground') : t('recordingNoBackground');
+    backgroundButton.setAttribute('aria-pressed', String(recordBackground));
     backgroundButton.classList.toggle('m-active', recordBackground);
     // A transparent take shows a checkerboard behind the avatar instead of the
     // stage colour, so what is on screen is what ends up in the file.
@@ -272,8 +431,7 @@ export function createMobileShell(root: HTMLElement, t: Translate, touch?: Touch
   const syncQualityChip = () => {
     const { resolution, fps, orientation } = recordingPreferences;
     const size = resolution === 'native' ? t('recordingNativeShort') : `${resolution}p`;
-    const turn = orientation === 'portrait' ? ' ▯' : orientation === 'landscape' ? ' ▭' : '';
-    qualityChip.textContent = `${size} · ${fps}${turn}`;
+    qualityChip.innerHTML = `<span>${size} · ${fps}</span>${orientation === 'portrait' ? icon('portrait') : orientation === 'landscape' ? icon('landscape') : ''}`;
   };
   syncQualityChip();
   if (recordingSupported()) sceneBar.insertBefore(qualityChip, timer);
@@ -303,24 +461,27 @@ export function createMobileShell(root: HTMLElement, t: Translate, touch?: Touch
     root.querySelector('#tracking-debug')?.scrollIntoView({ block: 'start' });
   } : undefined;
   // Each entry clicks an existing button, or runs an action of the mobile layer.
-  const menuItems: Array<[string | (() => void) | undefined, string]> = [
-    ['#load-model', t('loadAvatar')],
-    ['#save-profile', t('save')],
-    ['#update-preview', t('thumbnail')],
-    ['#stream-mode', t('enterScene')],
+  const menuItems: Array<[string | (() => void) | undefined, string, IconName, string]> = [
+    ['#load-model', t('loadAvatar'), 'upload', 'load'],
+    ['#save-profile', t('save'), 'save', 'save'],
+    ['#update-preview', t('thumbnail'), 'image', 'thumbnail'],
+    ['#stream-mode', t('enterScene'), 'scene', 'scene'],
     // The bottom nav is full; the phone camera page is reachable from here.
-    [openPhoneCamera, t('phoneCamEntry')],
-    [openDebug, t('debugMenuEntry')],
-    ['#open-settings-editor', t('settings')]
+    [openPhoneCamera, t('phoneCamEntry'), 'phoneCamera', 'phone-camera'],
+    [openDebug, t('debugMenuEntry'), 'bug', 'debug'],
+    ['#open-settings-editor', t('settings'), 'settings', 'settings']
   ];
-  for (const [target, label] of menuItems) {
+  menu.setAttribute('role', 'menu');
+  for (const [target, label, iconName, actionName] of menuItems) {
     const source = typeof target === 'string' ? root.querySelector<HTMLButtonElement>(target) : undefined;
     const action = typeof target === 'function' ? target : source ? () => source.click() : undefined;
     if (!action) continue;
     const item = document.createElement('button');
     item.type = 'button';
     item.className = 'm-menu-item';
-    item.textContent = label;
+    item.setAttribute('role', 'menuitem');
+    item.dataset.action = actionName;
+    item.innerHTML = `${icon(iconName)}<span>${label}</span>`;
     // Settings → Privacy → Show debugging tools hides it (body.debug-tools-off in style.css).
     if (target === openDebug) item.dataset.debugEntry = '';
     on(item, 'click', () => { closeMenu(); action(); });
@@ -334,26 +495,34 @@ export function createMobileShell(root: HTMLElement, t: Translate, touch?: Touch
     separator.className = 'm-menu-separator';
     separator.textContent = t('gestureMode');
     menu.append(separator);
-    const modes: Array<[import('./touch-controls').GestureMode, string]> = [
-      ['move', t('gestureMove')],
-      ['rotate', t('gestureRotate')]
+    const modes: Array<[import('./touch-controls').GestureMode, string, IconName]> = [
+      ['move', t('gestureMove'), 'move'],
+      ['rotate', t('gestureRotate'), 'rotate']
     ];
-    const buttons = modes.map(([value, label]) => {
+    const buttons = modes.map(([value, label, iconName]) => {
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'm-menu-item m-menu-choice';
+      item.setAttribute('role', 'menuitemradio');
       item.dataset.mode = value;
-      item.textContent = label;
+      item.innerHTML = `${icon(iconName)}<span>${label}</span>${icon('check', 'ui-icon m-menu-check')}`;
       on(item, 'click', () => {
         touch.setMode(value);
-        for (const other of buttons) other.classList.toggle('m-menu-checked', other === item);
+        for (const other of buttons) {
+          other.classList.toggle('m-menu-checked', other === item);
+          other.setAttribute('aria-checked', String(other === item));
+        }
         closeMenu();
         showToast(value === 'rotate' ? t('gestureRotateHint') : t('gestureMoveHint'));
       });
       menu.append(item);
       return item;
     });
-    buttons.find((item) => item.dataset.mode === touch.mode())?.classList.add('m-menu-checked');
+    for (const item of buttons) {
+      const checked = item.dataset.mode === touch.mode();
+      item.classList.toggle('m-menu-checked', checked);
+      item.setAttribute('aria-checked', String(checked));
+    }
   }
 
   root.append(menu);
@@ -406,7 +575,9 @@ export function createMobileShell(root: HTMLElement, t: Translate, touch?: Touch
   };
 
   const beginRecording = async () => {
-    const canvas = root.querySelector<HTMLCanvasElement>('#canvas-host canvas');
+    // The PNGTuber draws on its own canvas above the 3D one: record the avatar that is shown.
+    const pngCanvas = document.body.classList.contains('avatar-kind-png') ? root.querySelector<HTMLCanvasElement>('#pngtuber-canvas') : null;
+    const canvas = pngCanvas ?? root.querySelector<HTMLCanvasElement>('#canvas-host canvas');
     if (!canvas) { showToast(t('recordingError'), true); return; }
     const fpsSelect = root.querySelector<HTMLSelectElement>('#fps-limit');
     const configured = Number(fpsSelect?.value ?? 30);
@@ -508,7 +679,7 @@ export function createMobileShell(root: HTMLElement, t: Translate, touch?: Touch
     if (!active && recording) void stopRecording();
     if (active) setSheet('closed');
   });
-  on(window, 'orientationchange', () => { sidebar.style.transform = ''; dragStart = undefined; });
+  on(window, 'orientationchange', () => { sidebar.style.transform = ''; sidebar.classList.remove('m-sheet-dragging'); drag = undefined; });
 
   observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   disposers.push(() => observer.disconnect());

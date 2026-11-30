@@ -2427,6 +2427,132 @@
           "markdownDescription": "Denies the save command without any pre-configured scope."
         },
         {
+          "description": "Lets the web view start, stop, configure and read native tracking.\n#### This default permission set includes:\n\n- `allow-start`\n- `allow-stop`\n- `allow-update-settings`\n- `allow-calibrate`\n- `allow-status`\n- `allow-list-cameras`\n- `allow-set-keep-frame-rate`\n- `allow-list-camera-controls`\n- `allow-capture-level`\n- `allow-list-camera-formats`",
+          "type": "string",
+          "const": "lithing-tracking:default",
+          "markdownDescription": "Lets the web view start, stop, configure and read native tracking.\n#### This default permission set includes:\n\n- `allow-start`\n- `allow-stop`\n- `allow-update-settings`\n- `allow-calibrate`\n- `allow-status`\n- `allow-list-cameras`\n- `allow-set-keep-frame-rate`\n- `allow-list-camera-controls`\n- `allow-capture-level`\n- `allow-list-camera-formats`"
+        },
+        {
+          "description": "Enables the calibrate command without any pre-configured scope.",
+          "type": "string",
+          "const": "lithing-tracking:allow-calibrate",
+          "markdownDescription": "Enables the calibrate command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the capture_level command without any pre-configured scope.",
+          "type": "string",
+          "const": "lithing-tracking:allow-capture-level",
+          "markdownDescription": "Enables the capture_level command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_camera_controls command without any pre-configured scope.",
+          "type": "string",
+          "const": "lithing-tracking:allow-list-camera-controls",
+          "markdownDescription": "Enables the list_camera_controls command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_camera_formats command without any pre-configured scope.",
+          "type": "string",
+          "const": "lithing-tracking:allow-list-camera-formats",
+          "markdownDescription": "Enables the list_camera_formats command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_cameras command without any pre-configured scope.",
+          "type": "string",
+          "const": "lithing-tracking:allow-list-cameras",
+          "markdownDescription": "Enables the list_cameras command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_keep_frame_rate command without any pre-configured scope.",
+          "type": "string",
+          "const": "lithing-tracking:allow-set-keep-frame-rate",
+          "markdownDescription": "Enables the set_keep_frame_rate command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the start command without any pre-configured scope.",
+          "type": "string",
+          "const": "lithing-tracking:allow-start",
+          "markdownDescription": "Enables the start command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the status command without any pre-configured scope.",
+          "type": "string",
+          "const": "lithing-tracking:allow-status",
+          "markdownDescription": "Enables the status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the stop command without any pre-configured scope.",
+          "type": "string",
+          "const": "lithing-tracking:allow-stop",
+          "markdownDescription": "Enables the stop command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the update_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "lithing-tracking:allow-update-settings",
+          "markdownDescription": "Enables the update_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the calibrate command without any pre-configured scope.",
+          "type": "string",
+          "const": "lithing-tracking:deny-calibrate",
+          "markdownDescription": "Denies the calibrate command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the capture_level command without any pre-configured scope.",
+          "type": "string",
+          "const": "lithing-tracking:deny-capture-level",
+          "markdownDescription": "Denies the capture_level command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_camera_controls command without any pre-configured scope.",
+          "type": "string",
+          "const": "lithing-tracking:deny-list-camera-controls",
+          "markdownDescription": "Denies the list_camera_controls command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_camera_formats command without any pre-configured scope.",
+          "type": "string",
+          "const": "lithing-tracking:deny-list-camera-formats",
+          "markdownDescription": "Denies the list_camera_formats command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_cameras command without any pre-configured scope.",
+          "type": "string",
+          "const": "lithing-tracking:deny-list-cameras",
+          "markdownDescription": "Denies the list_cameras command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_keep_frame_rate command without any pre-configured scope.",
+          "type": "string",
+          "const": "lithing-tracking:deny-set-keep-frame-rate",
+          "markdownDescription": "Denies the set_keep_frame_rate command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the start command without any pre-configured scope.",
+          "type": "string",
+          "const": "lithing-tracking:deny-start",
+          "markdownDescription": "Denies the start command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the status command without any pre-configured scope.",
+          "type": "string",
+          "const": "lithing-tracking:deny-status",
+          "markdownDescription": "Denies the status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the stop command without any pre-configured scope.",
+          "type": "string",
+          "const": "lithing-tracking:deny-stop",
+          "markdownDescription": "Denies the stop command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the update_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "lithing-tracking:deny-update-settings",
+          "markdownDescription": "Denies the update_settings command without any pre-configured scope."
+        },
+        {
           "description": "This permission set allows opening `mailto:`, `tel:`, `https://` and `http://` urls using their default application\nas well as reveal file in directories using default file explorer\n#### This default permission set includes:\n\n- `allow-open-url`\n- `allow-reveal-item-in-dir`\n- `allow-default-urls`",
           "type": "string",
           "const": "opener:default",

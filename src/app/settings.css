@@ -1,0 +1,568 @@
+/*
+ * Settings dialog (desktop): a fixed header, a category sidebar and one scrolling
+ * pane of grouped cards. Android reshapes the same markup in android/mobile.css
+ * (mobile-settings.ts), so every desktop rule here is scoped to the desktop
+ * platform and the phone keeps its own look.
+ */
+.settings-dialog {
+  --set-bg: #141922;
+  --set-side: #10141b;
+  --set-card: #1a202a;
+  --set-card-hover: #1f2631;
+  --set-line: #272f3c;
+  --set-field: #0f131a;
+  --set-field-line: #333c4c;
+  --set-text: #e3e8f1;
+  --set-muted: #8b97ab;
+  --set-radius: 10px;
+  --set-row: 48px;
+  --set-control: 32px;
+}
+
+/* The phone shows every pane stacked, as one list of cards. */
+:root[data-platform="mobile"] .settings-nav { display: none; }
+/* A pane whose only content is desktop-only (storage paths in a browser) leaves no empty card. */
+:root[data-platform="mobile"] .m-settings .m-group:not(:has(> :not(.m-pc-only):not([hidden]))) { display: none; }
+:root[data-platform="mobile"] .m-group > .credits:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+
+:root:not([data-platform="mobile"]) .settings-modal { padding: 24px; }
+:root:not([data-platform="mobile"]) .settings-dialog {
+  display: grid;
+  grid-template-columns: clamp(184px, 22vw, 232px) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: "head head" "nav main";
+  width: min(1040px, 100%);
+  height: min(740px, calc(100vh - 48px));
+  max-height: calc(100vh - 48px);
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid #323b4a;
+  border-radius: 14px;
+  background: var(--set-bg);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, .55);
+  color: var(--set-text);
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+:root:not([data-platform="mobile"]) .settings-dialog code,
+:root:not([data-platform="mobile"]) .settings-dialog input[type="number"],
+:root:not([data-platform="mobile"]) .settings-dialog input[type="text"] { user-select: text; -webkit-user-select: text; }
+:root:not([data-platform="mobile"]) .settings-dialog ::selection { background: rgba(var(--accent-rgb), .35); }
+
+/* ---------- Header bar ---------- */
+:root:not([data-platform="mobile"]) .settings-dialog > header {
+  grid-area: head;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  padding: 14px 14px 14px 22px;
+  border-bottom: 1px solid var(--set-line);
+  background: var(--set-side);
+}
+:root:not([data-platform="mobile"]) .settings-dialog > header > div { min-width: 0; }
+:root:not([data-platform="mobile"]) .settings-dialog > header h1 { margin: 0; font-size: calc(17px * var(--text-scale, 1)); font-weight: 650; line-height: 1.3; }
+:root:not([data-platform="mobile"]) .settings-dialog > header p { margin: 1px 0 0; overflow: hidden; color: var(--set-muted); font-size: calc(12px * var(--text-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
+:root:not([data-platform="mobile"]) #close-settings {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0 0 2px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--set-muted);
+  font-size: calc(22px * var(--text-scale, 1));
+  line-height: 1;
+  transition: background .12s ease, color .12s ease;
+}
+:root:not([data-platform="mobile"]) #close-settings:hover { background: rgba(255, 255, 255, .07); color: var(--set-text); }
+
+/* ---------- Category sidebar ---------- */
+:root:not([data-platform="mobile"]) .settings-nav {
+  grid-area: nav;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 10px;
+  border-right: 1px solid var(--set-line);
+  background: var(--set-side);
+  scrollbar-color: #2f3847 transparent;
+}
+:root:not([data-platform="mobile"]) .settings-nav button {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #a9b3c4;
+  font-size: calc(13px * var(--text-scale, 1));
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: left;
+  transition: background .12s ease, color .12s ease;
+}
+:root:not([data-platform="mobile"]) .settings-nav button span { min-width: 0; overflow-wrap: anywhere; }
+:root:not([data-platform="mobile"]) .settings-nav svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: .85;
+}
+:root:not([data-platform="mobile"]) .settings-nav button:hover { background: rgba(255, 255, 255, .045); color: var(--set-text); }
+:root:not([data-platform="mobile"]) .settings-nav button[aria-selected="true"] { background: var(--accent-surface); color: #fff; }
+:root:not([data-platform="mobile"]) .settings-nav button[aria-selected="true"] svg { color: var(--accent-text); opacity: 1; }
+:root:not([data-platform="mobile"]) .settings-nav button[aria-selected="true"]::before {
+  content: '';
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent-hover);
+}
+
+/* ---------- Content pane ---------- */
+:root:not([data-platform="mobile"]) .settings-dialog .settings-columns {
+  grid-area: main;
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 22px 28px 32px;
+  scrollbar-color: #343e50 transparent;
+  scrollbar-gutter: stable;
+}
+:root:not([data-platform="mobile"]) .settings-pane { display: none; max-width: 720px; }
+:root:not([data-platform="mobile"]) .settings-pane.active { display: block; animation: settings-pane-in .14s ease-out; }
+@keyframes settings-pane-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+:root:not([data-platform="mobile"]) .settings-pane::before {
+  content: attr(data-title);
+  display: block;
+  margin: 0 0 14px;
+  font-size: calc(20px * var(--text-scale, 1));
+  font-weight: 650;
+  letter-spacing: -.01em;
+  line-height: 1.25;
+}
+:root:not([data-platform="mobile"]) .settings-pane .settings-pane-dup { display: none; }
+:root:not([data-platform="mobile"]) .settings-pane h2,
+:root:not([data-platform="mobile"]) .settings-pane h3 {
+  margin: 22px 2px 8px;
+  color: var(--set-muted);
+  font-size: calc(11px * var(--text-scale, 1));
+  font-weight: 650;
+  letter-spacing: .07em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+:root:not([data-platform="mobile"]) .settings-pane > .settings-pane-dup + h3,
+:root:not([data-platform="mobile"]) .settings-pane > section:first-child > h2:first-child,
+:root:not([data-platform="mobile"]) .settings-pane > h2:first-child { margin-top: 4px; }
+:root:not([data-platform="mobile"]) .settings-pane .hint {
+  max-width: 68ch;
+  margin: 0 2px 12px;
+  color: var(--set-muted);
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: 1.5;
+}
+
+/* ---------- Cards and rows ---------- */
+:root:not([data-platform="mobile"]) .settings-card {
+  display: block;
+  margin: 0 0 14px;
+  overflow: hidden;
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+  background: var(--set-card);
+}
+:root:not([data-platform="mobile"]) .settings-card .phone-camera-options:not([hidden]) { display: contents; }
+:root:not([data-platform="mobile"]) .settings-card > label,
+:root:not([data-platform="mobile"]) .settings-card .phone-camera-options > label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: var(--set-row);
+  margin: 0;
+  padding: 8px 16px;
+  color: var(--set-text);
+  font-size: calc(13px * var(--text-scale, 1));
+  line-height: 1.35;
+}
+:root:not([data-platform="mobile"]) .settings-card label.check { cursor: pointer; }
+:root:not([data-platform="mobile"]) .settings-card label.check input { order: 2; }
+:root:not([data-platform="mobile"]) .settings-card .hint {
+  margin: -6px 0 0;
+  padding: 0 16px 12px;
+  font-size: calc(12px * var(--text-scale, 1));
+}
+:root:not([data-platform="mobile"]) .settings-card > p.hint:first-child { padding-top: 12px; margin-top: 0; }
+
+/* Hotkeys: the whole row is the button. */
+:root:not([data-platform="mobile"]) .settings-card > .hotkey-capture {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-height: var(--set-row);
+  margin: 0;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--set-text);
+  font-size: calc(13px * var(--text-scale, 1));
+  text-align: left;
+}
+:root:not([data-platform="mobile"]) .settings-card > .hotkey-capture:hover { background: var(--set-card-hover); }
+:root:not([data-platform="mobile"]) .settings-card > .hotkey-capture kbd {
+  min-width: 64px;
+  padding: 4px 10px;
+  border: 1px solid #3a4456;
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--set-field);
+  color: #eef2f8;
+  font: 600 calc(12px * var(--text-scale, 1))/1.3 ui-monospace, SFMono-Regular, Consolas, monospace;
+  text-align: center;
+}
+:root:not([data-platform="mobile"]) .settings-card > .hotkey-capture.listening { background: rgba(217, 181, 95, .08); }
+:root:not([data-platform="mobile"]) .settings-card > .hotkey-capture.listening kbd { border-color: #d9b55f; color: #ffe59b; }
+
+/* A lone action in a card reads as a navigation row. */
+:root:not([data-platform="mobile"]) .settings-card > button.secondary:only-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: var(--set-row);
+  margin: 0;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--set-text);
+  font-size: calc(13px * var(--text-scale, 1));
+  font-weight: 500;
+  text-align: left;
+}
+:root:not([data-platform="mobile"]) .settings-card > button.secondary:only-child::after { content: '›'; color: var(--set-muted); font-size: calc(20px * var(--text-scale, 1)); line-height: 1; }
+:root:not([data-platform="mobile"]) .settings-card > button.secondary:only-child:hover { background: var(--set-card-hover); }
+
+/* Updates: version badge on the left, action on the right. */
+:root:not([data-platform="mobile"]) .settings-card > .update-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--set-row);
+  margin: 0;
+  padding: 8px 16px;
+}
+:root:not([data-platform="mobile"]) .settings-card > .update-row small {
+  order: -1;
+  min-width: 0;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, .06);
+  color: var(--set-muted);
+  font: 600 calc(12px * var(--text-scale, 1))/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+:root:not([data-platform="mobile"]) .settings-card > .hardware-survey-actions { margin: 0; padding: 10px 16px; }
+
+/* Separators between rows (hints belong to the row above). */
+:root:not([data-platform="mobile"]) .settings-card > * + :not(.hint),
+:root:not([data-platform="mobile"]) .settings-card .phone-camera-options > :not(.hint):not(.phone-camera-status) { border-top: 1px solid var(--set-line); }
+:root:not([data-platform="mobile"]) .settings-card .phone-camera-status { margin: 4px 16px 14px; border-color: var(--set-line); background: var(--set-field); }
+
+/* ---------- Controls ---------- */
+:root:not([data-platform="mobile"]) .settings-dialog select,
+:root:not([data-platform="mobile"]) .settings-dialog input[type="number"],
+:root:not([data-platform="mobile"]) .settings-dialog input[type="text"] {
+  box-sizing: border-box;
+  height: var(--set-control);
+  margin: 0;
+  border: 1px solid var(--set-field-line);
+  border-radius: 7px;
+  background-color: var(--set-field);
+  color: var(--set-text);
+  font-size: calc(13px * var(--text-scale, 1));
+  transition: border-color .12s ease;
+}
+:root:not([data-platform="mobile"]) .settings-dialog select {
+  flex: 0 1 240px;
+  width: 240px;
+  min-width: 140px;
+  max-width: 55%;
+  padding: 0 30px 0 10px;
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%238b97ab' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: right 9px center;
+  background-repeat: no-repeat;
+  background-size: 12px;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+:root:not([data-platform="mobile"]) .settings-dialog select option { background: #161b24; color: var(--set-text); }
+:root:not([data-platform="mobile"]) .settings-dialog input[type="number"] { flex: 0 0 120px; width: 120px; padding: 0 10px; }
+:root:not([data-platform="mobile"]) .settings-dialog select:hover,
+:root:not([data-platform="mobile"]) .settings-dialog input[type="number"]:hover { border-color: #46526a; }
+
+/* Checkboxes become switches; the real input stays for the wiring and screen readers. */
+:root:not([data-platform="mobile"]) .settings-dialog input[type="checkbox"] {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  border-radius: 99px;
+  background: #3a4456;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+  transition: background .15s ease;
+}
+:root:not([data-platform="mobile"]) .settings-dialog input[type="checkbox"]::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #eef1f7;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .35);
+  transition: transform .15s cubic-bezier(.32, .72, 0, 1);
+}
+:root:not([data-platform="mobile"]) .settings-dialog input[type="checkbox"]:checked { background: var(--accent); }
+:root:not([data-platform="mobile"]) .settings-dialog input[type="checkbox"]:checked::after { transform: translateX(16px); }
+:root:not([data-platform="mobile"]) .settings-dialog input[type="checkbox"]:disabled { cursor: not-allowed; opacity: .45; }
+:root:not([data-platform="mobile"]) .settings-dialog label.check:has(input:disabled) { cursor: default; }
+
+/* Buttons: one height, no stretched full-width blocks. */
+:root:not([data-platform="mobile"]) .settings-columns button.secondary:not(:only-child) {
+  width: auto;
+  min-height: var(--set-control);
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid #364052;
+  border-radius: 7px;
+  background: #232a36;
+  color: var(--set-text);
+  font-size: calc(13px * var(--text-scale, 1));
+  font-weight: 500;
+  transition: background .12s ease, border-color .12s ease;
+}
+:root:not([data-platform="mobile"]) .settings-columns button.secondary:not(:only-child):hover { border-color: #46526a; background: #2a3240; }
+:root:not([data-platform="mobile"]) #install-extension { width: auto; min-height: var(--set-control); margin: 0 0 12px; padding: 0 14px; border-radius: 7px; font-size: calc(13px * var(--text-scale, 1)); }
+
+/* Keyboard focus stays visible; mouse clicks get no outline. */
+.settings-dialog :focus { outline: none; }
+.settings-dialog :focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+:root:not([data-platform="mobile"]) .settings-card > :focus-visible,
+:root:not([data-platform="mobile"]) .settings-nav button:focus-visible { outline-offset: -2px; }
+
+/* ---------- Modules and plugins ---------- */
+:root:not([data-platform="mobile"]) .settings-columns .extension-list {
+  display: block;
+  margin: 0 0 14px;
+  overflow: hidden;
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+  background: var(--set-card);
+}
+:root:not([data-platform="mobile"]) .settings-columns .extension-list:empty { display: none; }
+:root:not([data-platform="mobile"]) .settings-columns .extension-item {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 0;
+}
+:root:not([data-platform="mobile"]) .settings-columns .extension-item + .extension-item { border-top: 1px solid var(--set-line); }
+:root:not([data-platform="mobile"]) .settings-columns .extension-item > div { flex: 1; min-width: 0; }
+:root:not([data-platform="mobile"]) .settings-columns .extension-item strong { font-size: calc(13px * var(--text-scale, 1)); font-weight: 600; }
+:root:not([data-platform="mobile"]) .settings-columns .extension-item small { margin-top: 2px; overflow: visible; color: var(--set-muted); font-size: calc(12px * var(--text-scale, 1)); line-height: 1.45; white-space: normal; }
+/* The "Active" label stays as the switch's accessible name; the switch says it visually. */
+:root:not([data-platform="mobile"]) .settings-columns .extension-item label.check { display: flex; margin: 0; font-size: 0; cursor: pointer; }
+:root:not([data-platform="mobile"]) .settings-columns .extension-item button { min-height: 28px; padding: 0 10px; font-size: calc(12px * var(--text-scale, 1)); }
+:root:not([data-platform="mobile"]) .settings-columns .extension-list .empty-state { margin: 0; padding: 12px 16px; }
+:root:not([data-platform="mobile"]) .settings-pane .plugin-warning { margin: 0 0 12px; padding: 10px 14px; border-radius: var(--set-radius); font-size: calc(12px * var(--text-scale, 1)); }
+:root:not([data-platform="mobile"]) #settings-error { min-height: 0; margin: 6px 2px; }
+#settings-modal #settings-error:empty { display: none; }
+
+/* ---------- Storage and files ---------- */
+:root:not([data-platform="mobile"]) .settings-pane .storage-paths { margin: 0 0 22px; padding: 0; border: 0; }
+:root:not([data-platform="mobile"]) .storage-paths dl.settings-card { display: block; padding: 0; }
+:root:not([data-platform="mobile"]) .storage-paths dl.settings-card > div { display: grid; gap: 4px; padding: 11px 16px; }
+:root:not([data-platform="mobile"]) .storage-paths dl.settings-card dt { color: var(--set-muted); font-size: calc(12px * var(--text-scale, 1)); }
+:root:not([data-platform="mobile"]) .storage-paths dl.settings-card dd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+:root:not([data-platform="mobile"]) .storage-paths dl.settings-card code { min-width: 0; color: var(--set-text); font: calc(12px * var(--text-scale, 1))/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+:root:not([data-platform="mobile"]) .storage-paths .storage-actions { display: inline-flex; gap: 6px; }
+:root:not([data-platform="mobile"]) .storage-paths .storage-actions[hidden] { display: none; }
+:root:not([data-platform="mobile"]) .file-library > label.check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: var(--set-row);
+  margin: 0 0 8px;
+  padding: 8px 16px;
+  border: 1px solid var(--set-line);
+  border-radius: var(--set-radius);
+  background: var(--set-card);
+  font-size: calc(13px * var(--text-scale, 1));
+}
+:root:not([data-platform="mobile"]) .file-library > label.check input { order: 2; }
+:root:not([data-platform="mobile"]) .file-library-total { margin: 14px 2px 6px; color: var(--set-muted); font-size: calc(12px * var(--text-scale, 1)); }
+
+/* ---------- About ---------- */
+:root:not([data-platform="mobile"]) .settings-pane .credits { margin: 0; padding: 0; border: 0; }
+:root:not([data-platform="mobile"]) .credits .credit-group { margin: 0; padding: 12px 16px; }
+:root:not([data-platform="mobile"]) .credits .credit-group strong { color: var(--set-muted); font-size: calc(12px * var(--text-scale, 1)); font-weight: 600; }
+:root:not([data-platform="mobile"]) .credits a { min-height: 30px; padding: 4px 11px; border-color: var(--set-field-line); border-radius: 7px; font-size: calc(13px * var(--text-scale, 1)); transition: background .12s ease, border-color .12s ease; }
+:root:not([data-platform="mobile"]) .credits nav { margin-top: 4px; }
+
+/* ---------- Small windows ---------- */
+@media (max-width: 760px) {
+  :root:not([data-platform="mobile"]) .settings-modal { padding: 10px; }
+  :root:not([data-platform="mobile"]) .settings-dialog {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas: "head" "nav" "main";
+    height: calc(100vh - 20px);
+    max-height: calc(100vh - 20px);
+  }
+  :root:not([data-platform="mobile"]) .settings-nav { flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 8px; border-right: 0; border-bottom: 1px solid var(--set-line); }
+  :root:not([data-platform="mobile"]) .settings-nav button { width: auto; white-space: nowrap; }
+  :root:not([data-platform="mobile"]) .settings-nav button[aria-selected="true"]::before { top: auto; right: 10px; bottom: 0; left: 10px; width: auto; height: 2px; border-radius: 2px 2px 0 0; }
+  :root:not([data-platform="mobile"]) .settings-dialog .settings-columns { padding: 16px 16px 24px; }
+}
+@media (max-height: 560px) {
+  :root:not([data-platform="mobile"]) .settings-modal { padding: 10px; }
+  :root:not([data-platform="mobile"]) .settings-dialog { height: calc(100vh - 20px); max-height: calc(100vh - 20px); }
+  :root:not([data-platform="mobile"]) .settings-dialog > header { padding-block: 8px; }
+  :root:not([data-platform="mobile"]) .settings-dialog > header p { display: none; }
+}
+
+/* ---------- Notice dialogs: same header, buttons and focus treatment ---------- */
+.notice-dialog { user-select: none; -webkit-user-select: none; cursor: default; }
+.notice-dialog code, .notice-dialog pre, .notice-dialog input, .notice-dialog .notice-message { user-select: text; -webkit-user-select: text; }
+.notice-dialog h1 { font-weight: 650; letter-spacing: -.01em; }
+.notice-dialog button { min-height: 36px; border-radius: 8px; font-weight: 500; transition: background .12s ease, border-color .12s ease; }
+.notice-dialog :focus { outline: none; }
+.notice-dialog :focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+
+/* ---------- Drop-downs (custom-select.ts) ----------
+   The list WebView2 draws for a <select> cannot be styled, so on desktop a button and our
+   own list stand in front of it; the phone keeps the native picker. */
+:root[data-platform="mobile"] .vs-select { display: none; }
+:root:not([data-platform="mobile"]) select.vs-native { display: none; }
+:root:not([data-platform="mobile"]) .vs-select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  flex: 0 1 240px;
+  width: 240px;
+  min-width: 140px;
+  max-width: 55%;
+  height: var(--set-control, 32px);
+  margin: 0;
+  padding: 0 30px 0 10px;
+  border: 1px solid var(--set-field-line, #333c4c);
+  border-radius: 7px;
+  background: var(--set-field, #0f131a) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%238b97ab' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 9px center / 12px;
+  color: var(--set-text, #e3e8f1);
+  font: inherit;
+  font-size: calc(13px * var(--text-scale, 1));
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .12s ease, box-shadow .12s ease;
+}
+:root:not([data-platform="mobile"]) .vs-select:hover { border-color: #46526a; }
+:root:not([data-platform="mobile"]) .vs-select.open { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .18); }
+:root:not([data-platform="mobile"]) .vs-select:focus { outline: none; }
+:root:not([data-platform="mobile"]) .vs-select:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .3); }
+:root:not([data-platform="mobile"]) .vs-select:disabled { opacity: .5; cursor: default; }
+.vs-select-label { overflow: hidden; min-width: 0; white-space: nowrap; text-overflow: ellipsis; }
+
+.vs-select-menu {
+  position: fixed;
+  z-index: 10000;
+  box-sizing: border-box;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid #323b4a;
+  border-radius: 9px;
+  background: #161b24;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .5);
+  color: #e3e8f1;
+  font-size: calc(13px * var(--text-scale, 1));
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+  scrollbar-width: thin;
+  scrollbar-color: #3a4456 transparent;
+  animation: vs-select-in .1s ease-out;
+}
+@keyframes vs-select-in { from { opacity: 0; transform: translateY(-3px); } }
+.vs-select-option {
+  position: relative;
+  padding: 7px 28px 7px 10px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.vs-select-option.active { background: #222a36; }
+.vs-select-option[aria-selected="true"] { color: var(--accent-text); }
+.vs-select-option[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  width: 9px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 0 1.6px 1.6px;
+  transform: translateY(-70%) rotate(-45deg);
+}
+.vs-select-option[aria-disabled="true"] { opacity: .45; }
+.vs-select-label, .vs-select-option { display: flex; align-items: center; gap: 9px; }
+.vs-select-label { display: block; }
+.vs-select-label:has(.flag) { display: flex; }
+.vs-select .flag, .vs-select-option .flag { flex: none; width: 21px; height: 14px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .14); }
+.file-library-list li > span.file-library-actions { display: flex; flex: none; gap: 6px; }
+.vs-select .swatch, .vs-select-option .swatch { flex: none; order: -1; width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(255, 255, 255, .18), inset 0 0 0 1px rgba(0, 0, 0, .2); }
+.vs-select-label:has(.swatch) { display: flex; }
+.file-library-actions .icon-button { display: inline-grid; place-items: center; width: 32px; min-width: 32px; height: 32px; padding: 0; }
+.storage-open .icon-button { display: inline-grid; place-items: center; width: 32px; min-width: 32px; height: 32px; padding: 0; }
+:root[data-platform="mobile"] .storage-open { display: none; }
+:root:not([data-platform="mobile"]) .storage-paths .storage-actions button { margin: 0; }
+/* A long option (a device name) ends in "…" before the chevron instead of running over it. */
+:root:not([data-platform="mobile"]) .vs-select { overflow: hidden; padding-right: 30px; }
+.vs-select-label { flex: 1 1 auto; min-width: 0; max-width: 100%; }
+.vs-select-label:is(:has(.flag), :has(.swatch)) { overflow: hidden; }

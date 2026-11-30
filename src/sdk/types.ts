@@ -315,6 +315,16 @@ export interface VtuberTrackingExtensionApi {
     setExpression(name: string, weight?: number): boolean;
     /** Requires `expressions`. Releases one expression, or all of yours without a name. */
     clearExpression(name?: string): void;
+    /** Requires `expressions`. Names of the VRM animations (.vrma) the user imported for this avatar. */
+    animations(): string[];
+    /**
+     * Requires `expressions`. Plays the user's animation called `name` (case-insensitive) over
+     * tracking, once unless `loop` (default: the user's choice for it). Returns false when
+     * there is no such animation or no VRM avatar on the stage.
+     */
+    playAnimation(name: string, options?: { loop?: boolean }): boolean;
+    /** Requires `expressions`. Fades the playing animation out. */
+    stopAnimation(): void;
   };
   /** Requires `integration`. Objects are removed automatically when the extension stops. */
   readonly scene: {

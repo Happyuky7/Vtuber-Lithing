@@ -2412,7 +2412,6 @@ checksum = "92daf443525c4cce67b150400bc2316076100ce0b3686209eb8cf3c31612e6f0"
 [[package]]
 name = "lithing-camera-controls"
 version = "0.1.0"
-source = "git+https://github.com/Happyuky7/lithing-native-tracking-rs?tag=v0.1.0#12f5e01d42320594c527684c3fc169da16ea9f7f"
 dependencies = [
  "libc",
  "serde",
@@ -2422,7 +2421,6 @@ dependencies = [
 [[package]]
 name = "lithing-tracking"
 version = "0.1.0"
-source = "git+https://github.com/Happyuky7/lithing-native-tracking-rs?tag=v0.1.0#12f5e01d42320594c527684c3fc169da16ea9f7f"
 dependencies = [
  "crossbeam-channel",
  "libc",
@@ -4675,8 +4673,8 @@ dependencies = [
 [[package]]
 name = "tauri-plugin-lithing-tracking"
 version = "0.1.0"
-source = "git+https://github.com/Happyuky7/lithing-native-tracking-rs?tag=v0.1.0#12f5e01d42320594c527684c3fc169da16ea9f7f"
 dependencies = [
+ "jni 0.21.1",
  "lithing-tracking",
  "serde",
  "serde_json",
@@ -5486,7 +5484,7 @@ dependencies = [
 
 [[package]]
 name = "vtuber-lithing"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64 0.22.1",
  "futures-util",

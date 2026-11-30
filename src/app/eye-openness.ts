@@ -58,14 +58,18 @@ export interface EyeDebug extends EyeCues {
   gapClosed: number;
   /** Whether the levels start from the eye calibration (else they adapt from defaults). */
   calibrated: boolean;
+  /** Closure after the expression allowance and the two eyes are weighed together (see combineEyes). */
+  combined?: number;
+  /** How sure the pair is that this eye winks on its own (0..1). */
+  wink?: number;
 }
 
 /** Both eyes of the last face frame; `frame` counts face frames so readers can tell new ones. */
-export interface EyesDebugInfo { frame: number; right: EyeDebug; left: EyeDebug }
+export interface EyesDebugInfo { frame: number; right: EyeDebug; left: EyeDebug; expression?: number }
 
 export function createEyesDebug(): EyesDebugInfo {
-  const eye = (): EyeDebug => ({ blink: 0, gap: 0, iris: 0, geometry: 1, fused: 0, output: 0, gapOpen: 0, gapClosed: 0, calibrated: false });
-  return { frame: 0, right: eye(), left: eye() };
+  const eye = (): EyeDebug => ({ blink: 0, gap: 0, iris: 0, geometry: 1, fused: 0, output: 0, gapOpen: 0, gapClosed: 0, calibrated: false, combined: 0, wink: 0 });
+  return { frame: 0, right: eye(), left: eye(), expression: 0 };
 }
 
 /** Mesh points of each eye: corners, three upper / lower lid pairs, iris centre and ring. */
@@ -178,6 +182,134 @@ export function eyeCurve(closure: number, sensitivity: number): number {
   return Math.min(1, Math.max(0, (closure - deadZone) / (full - deadZone)));
 }
 
+/**
+ * Weighing the two eyes together (combineEyes). Fitted on two 20 s eye
+ * diagnostics of a user with glasses (normal light, and low light + glasses
+ * mode): looking at a second monitor and smiling on one side narrowed one
+ * eye's lid gap to 55-90 % of the way to closed while MediaPipe's own blink
+ * for that eye stayed at 0.3-0.55, and the avatar winked for seconds. Real
+ * blinks close both eyes together and are not touched.
+ */
+export const EYE_PAIR_TUNING = {
+  /**
+   * The expression level (eyeExpressionLevel) over which a narrowed eye is
+   * explained by the face rather than by a closing lid, and how far, at most,
+   * the geometric closure then falls back to what the blink blendshape says.
+   */
+  expressionFrom: 0.15,
+  expressionTo: 0.45,
+  expressionAllowance: 0.85,
+  /** In a dark room the blendshape's own range is narrow, so a smile lifts it too: discounted by this much at full expression. */
+  expressionBlinkDiscount: 0.35,
+  /** A wink needs the blendshape (as a closure between its open and closed level) and the lid gap of the closed eye this far... */
+  winkBlinkFrom: 0.7,
+  winkBlinkTo: 0.95,
+  winkGapFrom: 0.65,
+  winkGapTo: 0.9,
+  /** ...and the other eye this open (its closure below `openFrom` counts fully open, above `openTo` not at all). */
+  openFrom: 0.25,
+  openTo: 0.5,
+  /** How much of the wink evidence a strong expression vetoes (1 = all of it). */
+  winkExpressionVeto: 0.9,
+  /** Difference between the eyes always kept (a slight one-sided squint), the rest needs a wink. */
+  freeDifference: 0.12,
+  /**
+   * A clear closure: the lid gap at (or past) its closed level and the blendshape
+   * agreeing. A smile or a look down narrows the lids but never shuts them, so
+   * this lifts the expression allowance and the veto: a real wink raises the
+   * cheek on its side (a third diagnostic, low light + glasses: blendshape
+   * 0.65-0.8, lid gap under its closed level, expression 0.6-0.75) and was
+   * read as a smile.
+   */
+  clearGapFrom: 0.8,
+  clearGapTo: 0.95,
+  clearBlinkFrom: 0.3,
+  clearBlinkTo: 0.5
+};
+
+/** Per-frame scratch of the two eyes (index 0 the user's right eye). */
+interface EyePairFrame {
+  valid: [boolean, boolean];
+  /** Fused closure, 0 open .. 1 closed. */
+  fused: [number, number];
+  /** The blendshape's closure between its open and closed level. */
+  blink: [number, number];
+  /** The geometric closure (the two lid gap cues weighted). */
+  gap: [number, number];
+  combined: [number, number];
+  wink: [number, number];
+}
+
+function createEyePairFrame(): EyePairFrame {
+  return { valid: [true, true], fused: [0, 0], blink: [0, 0], gap: [0, 0], combined: [0, 0], wink: [0, 0] };
+}
+
+/** 0 below `from`, 1 above `to`, linear in between. */
+function ramp(value: number, from: number, to: number): number {
+  return Math.min(1, Math.max(0, (value - from) / (to - from)));
+}
+
+/**
+ * How much the rest of the face explains a narrowed eye, 0..1: a smile, a
+ * raised upper lip or cheek (the cheek pushes the lower lid up), the eyes
+ * turned to one side or the head turned (the lids of the eye turned away
+ * read narrower). `blend` reads a MediaPipe blendshape by name; both sides
+ * are taken, so the result does not depend on which side is which.
+ */
+export function eyeExpressionLevel(blend: (name: string) => number, headYaw: number): number {
+  const both = (name: string): number => Math.max(blend(`${name}Left`), blend(`${name}Right`));
+  const smile = both('mouthSmile');
+  const upperLip = both('mouthUpperUp') * 0.8;
+  const cheek = both('cheekSquint');
+  const sideways = ramp(Math.max(both('eyeLookIn'), both('eyeLookOut')), 0.3, 0.65);
+  // Looking down lowers both upper lids (reading, the keyboard, a phone): in a dim room with
+  // glasses the gap then sits half-way to closed. A real blink also reads as a look down, but it
+  // reaches a clear closure, which lifts the allowance (combineEyes).
+  const down = ramp(Math.min(blend('eyeLookDownLeft'), blend('eyeLookDownRight')), 0.35, 0.6);
+  const turned = ramp(Math.abs(headYaw), 0.08, 0.3);
+  const level = Math.max(smile, upperLip, cheek, sideways, down, turned);
+  return Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 0;
+}
+
+/**
+ * Weighs the eyes of one frame together into `frame.combined`:
+ *
+ * 1. Expression allowance: while the face explains a narrowed eye (smile,
+ *    look to the side), the lid gap's closure counts only as far as the
+ *    blink blendshape agrees with it.
+ * 2. Winks: the eyes may differ by `freeDifference`; any more of one eye
+ *    closing on its own needs a wink: that eye's blendshape and lid gap both
+ *    near their closed level, the other eye clearly open, and no strong
+ *    expression. Otherwise both eyes take the more open one's closure (a
+ *    blink, which closes both, is not changed).
+ */
+function combineEyes(frame: EyePairFrame, expression: number): void {
+  const tuning = EYE_PAIR_TUNING;
+  const explained = ramp(expression, tuning.expressionFrom, tuning.expressionTo);
+  const clear: [number, number] = [0, 0];
+  for (let eye = 0; eye < 2; eye++) {
+    clear[eye] = ramp(frame.gap[eye], tuning.clearGapFrom, tuning.clearGapTo) * ramp(frame.blink[eye], tuning.clearBlinkFrom, tuning.clearBlinkTo);
+    const allowance = explained * tuning.expressionAllowance * (1 - clear[eye]);
+    const fused = frame.fused[eye];
+    const vouched = Math.max(0, frame.blink[eye]) * (1 - tuning.expressionBlinkDiscount * explained);
+    frame.combined[eye] = fused - allowance * Math.max(0, fused - vouched);
+    frame.wink[eye] = 0;
+  }
+  if (!frame.valid[0] || !frame.valid[1]) return;
+  const closed = frame.combined[0] >= frame.combined[1] ? 0 : 1;
+  const other = 1 - closed;
+  const low = frame.combined[other];
+  const difference = frame.combined[closed] - low;
+  if (difference <= tuning.freeDifference) return;
+  // A clear closure is wink evidence on its own, and the expression cannot veto it.
+  const shut = Math.max(clear[closed], ramp(frame.blink[closed], tuning.winkBlinkFrom, tuning.winkBlinkTo) * ramp(frame.gap[closed], tuning.winkGapFrom, tuning.winkGapTo));
+  const wink = shut
+    * (1 - ramp(low, tuning.openFrom, tuning.openTo))
+    * (1 - explained * tuning.winkExpressionVeto * (1 - clear[closed]));
+  frame.wink[closed] = wink;
+  frame.combined[closed] = low + tuning.freeDifference + (difference - tuning.freeDifference) * wink;
+}
+
 interface CueState { open: number; closed: number; calibrated: boolean }
 /** `shut`: seconds the eye has read not open (leaks away while it reads open). */
 interface EyeState { blink: CueState; gap: CueState; iris: CueState; calm: number; shut: number }
@@ -206,6 +338,7 @@ export class EyeOpenness {
   private glasses = false;
   private lowLight = false;
   private lastTime = -Infinity;
+  private readonly frame: EyePairFrame = createEyePairFrame();
   readonly debug: EyesDebugInfo = createEyesDebug();
 
   setCalibration(calibration: EyeCalibration | undefined): void {
@@ -237,17 +370,26 @@ export class EyeOpenness {
   /**
    * One face frame at `time` (ms): the cues of the user's right and left eye.
    * Returns the closure of each eye (0 open .. 1 closed) after the curve and
-   * the calm filter, into `out` ([right, left]).
+   * the calm filter, into `out` ([right, left]). `expression` (0..1, see
+   * eyeExpressionLevel) is how much the rest of the face explains a narrowed
+   * eye: a smile, a raised lip or cheek, eyes turned to one side.
    */
-  update(right: EyeCues, left: EyeCues, time: number, out: [number, number]): [number, number] {
+  update(right: EyeCues, left: EyeCues, time: number, out: [number, number], expression = 0): [number, number] {
     const dt = Number.isFinite(this.lastTime) ? Math.min(0.25, Math.max(0.001, (time - this.lastTime) / 1000)) : 1 / 30;
     const first = !Number.isFinite(this.lastTime);
     this.lastTime = time;
     const weights = this.lowLight ? EYE_TUNING.weights.dark : this.glasses ? EYE_TUNING.weights.glasses : EYE_TUNING.weights.plain;
     const spans = this.initialSpan();
+    const frame = this.frame;
     for (let eye = 0; eye < 2; eye++) {
       const cues = eye === 0 ? right : left;
       const state = this.eyes[eye];
+      // A broken frame (NaN from a degenerate mesh) must not teach the levels: it would stick for good.
+      if (!Number.isFinite(cues.blink) || !Number.isFinite(cues.gap) || !Number.isFinite(cues.iris)) {
+        frame.valid[eye] = false;
+        continue;
+      }
+      frame.valid[eye] = true;
       const hasIris = cues.iris > 0;
       const blinkClosure = closureOf(cues.blink, state.blink);
       const gapClosure = closureOf(cues.gap, state.gap);
@@ -261,7 +403,20 @@ export class EyeOpenness {
       this.adapt(state.blink, cues.blink, geometric, dt, spans.blink, EYE_TUNING.minSpan.blink, false, recover);
       this.adapt(state.gap, cues.gap, blinkClosure, dt, spans.gap, EYE_TUNING.minSpan.gap, true, recover);
       if (hasIris) this.adapt(state.iris, cues.iris, Math.max(blinkClosure, gapClosure), dt, spans.iris, EYE_TUNING.minSpan.iris, true, recover);
-      const shaped = eyeCurve(fused, this.sensitivity);
+      frame.fused[eye] = fused;
+      frame.blink[eye] = blinkClosure;
+      frame.gap[eye] = geometric;
+    }
+    const expressionLevel = Number.isFinite(expression) ? Math.min(1, Math.max(0, expression)) : 0;
+    combineEyes(frame, expressionLevel);
+    for (let eye = 0; eye < 2; eye++) {
+      const cues = eye === 0 ? right : left;
+      const state = this.eyes[eye];
+      const debug = eye === 0 ? this.debug.right : this.debug.left;
+      if (!frame.valid[eye]) { out[eye] = state.calm; continue; }
+      const gapClosure = closureOf(cues.gap, state.gap);
+      const fused = frame.fused[eye];
+      const shaped = eyeCurve(frame.combined[eye], this.sensitivity);
       // Calm: a big change (a blink) passes at once, a small one (noise at
       // the half-closed level) is eased in over a few frames.
       const change = shaped - state.calm;
@@ -270,7 +425,6 @@ export class EyeOpenness {
       const gain = first ? 1 : 1 - Math.exp(-dt / calmTime * Math.max(0.25, Math.abs(change) / calmBand) ** 2);
       state.calm += change * Math.min(1, Math.abs(change) >= calmBand ? 1 : gain);
       out[eye] = state.calm;
-      const debug = eye === 0 ? this.debug.right : this.debug.left;
       debug.blink = cues.blink;
       debug.gap = cues.gap;
       debug.iris = cues.iris;
@@ -280,7 +434,10 @@ export class EyeOpenness {
       debug.gapOpen = state.gap.open;
       debug.gapClosed = state.gap.closed;
       debug.calibrated = state.gap.calibrated;
+      debug.combined = frame.combined[eye];
+      debug.wink = frame.wink[eye];
     }
+    this.debug.expression = expressionLevel;
     this.debug.frame++;
     return out;
   }

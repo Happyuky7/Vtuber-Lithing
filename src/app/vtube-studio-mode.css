@@ -9,9 +9,9 @@ body.avatar-kind-vts #canvas-host > canvas { display: none !important; }
 
 .vts-bar { display: flex; align-items: center; gap: 14px; padding: 14px 22px; border-bottom: 1px solid #252c38; background: #151a23; }
 .vts-title { display: grid; margin-right: auto; }
-.vts-title small { color: var(--accent-text); font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
-.vts-title strong { font-size: 18px; }
-.vts-state { margin: 0; padding: 7px 12px; border-radius: 999px; background: #1c222d; color: #c5cbd8; font-size: 12px; line-height: 1.35; }
+.vts-title small { color: var(--accent-text); font-size: calc(10px * var(--text-scale, 1)); font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
+.vts-title strong { font-size: calc(18px * var(--text-scale, 1)); }
+.vts-state { margin: 0; padding: 7px 12px; border-radius: 999px; background: #1c222d; color: #c5cbd8; font-size: calc(12px * var(--text-scale, 1)); line-height: 1.35; }
 .vts-state::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: #6b7689; vertical-align: 1px; }
 .vts-state[data-state="connected"] { background: rgba(var(--accent-rgb), .18); color: var(--accent-text); }
 .vts-state[data-state="connected"]::before { background: #34d399; box-shadow: 0 0 8px #34d399; }
@@ -26,11 +26,11 @@ body.avatar-kind-vts #canvas-host > canvas { display: none !important; }
 .vts-preview { display: grid; place-items: center; align-content: center; gap: 12px; min-height: 320px; border: 1px solid #252c38; border-radius: 14px; background: radial-gradient(circle at 50% 40%, #1d2431, #12161e 70%); }
 .vts-preview { min-height: 0; overflow: hidden; }
 .vts-character { width: min(100%, 520px, calc(100vh - 220px)); height: auto; aspect-ratio: 1; }
-.vts-preview-note { min-height: 1.4em; margin: 0 16px; color: #98a5b9; font-size: 13px; text-align: center; }
+.vts-preview-note { min-height: 1.4em; margin: 0 16px; color: #98a5b9; font-size: calc(13px * var(--text-scale, 1)); text-align: center; }
 
 .vts-controls { display: grid; align-content: start; gap: 14px; min-height: 0; padding-right: 6px; overflow-y: auto; }
 .vts-card { padding: 16px; border: 1px solid #2c3442; border-radius: 12px; background: #181d27; }
-.vts-card h3 { margin: 0 0 10px; font-size: 13px; letter-spacing: .05em; text-transform: uppercase; color: #cbd4e3; }
+.vts-card h3 { margin: 0 0 10px; font-size: calc(13px * var(--text-scale, 1)); letter-spacing: .05em; text-transform: uppercase; color: #cbd4e3; }
 details.vts-card { padding: 12px 16px; border-top: 1px solid #2c3442; }
 details.vts-card[open] summary { margin-bottom: 8px; }
 .vts-card .primary { margin-top: 4px; }
@@ -40,9 +40,9 @@ details.vts-card[open] summary { margin-bottom: 8px; }
 .vts-message { min-height: 1.3em; margin: 10px 0 0; }
 .vts-message.error { color: #ff9ba5; }
 .vts-eye-status { margin: 8px 0 0; }
-.vts-clear-eyes, .vts-clear-gaze { padding: 0; border: 0; background: none; color: var(--accent-text); font-size: 12px; text-decoration: underline; cursor: pointer; }
+.vts-clear-eyes, .vts-clear-gaze { padding: 0; border: 0; background: none; color: var(--accent-text); font-size: calc(12px * var(--text-scale, 1)); text-decoration: underline; cursor: pointer; }
 .vts-port { display: block; width: 100%; margin-top: 5px; padding: 7px; border: 1px solid #343c4b; border-radius: 5px; background: #11151d; color: #e9edf5; }
-.vts-values { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; margin: 0; font-size: 11px; }
+.vts-values { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; margin: 0; font-size: calc(11px * var(--text-scale, 1)); }
 .vts-values div { display: flex; justify-content: space-between; gap: 8px; }
 .vts-values dt { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; color: #98a5b9; }
 .vts-values dd { margin: 0; font-variant-numeric: tabular-nums; color: #dce3ef; }
@@ -58,5 +58,17 @@ details.vts-card[open] summary { margin-bottom: 8px; }
 }
 .vts-gaze-row { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
 .vts-gaze-row button { flex: 1; }
-.vts-badge { flex: none; padding: 3px 8px; border: 1px solid #745f2c; border-radius: 999px; background: #2d2719; color: #ffe295; font-size: 10px; font-weight: 700; letter-spacing: .03em; white-space: nowrap; }
+.vts-badge { flex: none; padding: 3px 8px; border: 1px solid #745f2c; border-radius: 999px; background: #2d2719; color: #ffe295; font-size: calc(10px * var(--text-scale, 1)); font-weight: 700; letter-spacing: .03em; white-space: nowrap; }
 .vts-engine-row .hint { display: block; margin-top: 6px; }
+
+/* ---------- Same design language as Settings and the editor (desktop) ---------- */
+:root:not([data-platform="mobile"]) .vts-card { border-color: #272f3c; border-radius: 10px; background: #1a202a; }
+:root:not([data-platform="mobile"]) .vts-card h3 { color: #8b97ab; font-size: 11px; font-weight: 700; letter-spacing: .08em; }
+:root:not([data-platform="mobile"]) .vts-card > label:not(.check) { display: grid; gap: 6px; margin-top: 10px; color: #e3e8f1; font-size: 13px; }
+:root:not([data-platform="mobile"]) .vts-card > label:not(.check) .vs-select { width: 100%; max-width: none; flex: none; }
+:root:not([data-platform="mobile"]) .vts-card label.check { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; flex-direction: row-reverse; }
+:root:not([data-platform="mobile"]) .vts-card .hint { color: #8b97ab; font-size: 12px; line-height: 1.5; }
+:root:not([data-platform="mobile"]) .vts-port { height: 32px; margin-top: 0; padding: 0 10px; border-color: #333c4c; border-radius: 7px; background: #0f131a; font-size: 13px; }
+:root:not([data-platform="mobile"]) .vts-port:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .3); }
+:root:not([data-platform="mobile"]) .vts-buttons button, :root:not([data-platform="mobile"]) .vts-gaze-row button { min-height: 36px; border-radius: 8px; }
+:root:not([data-platform="mobile"]) .vts-controls { scrollbar-width: thin; scrollbar-color: #3a4456 transparent; }

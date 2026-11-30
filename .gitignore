@@ -7,6 +7,9 @@ dist/
 src-tauri/target/
 # Native tracking models and ONNX Runtime / DirectML staged by src-tauri/build.rs for the bundle
 src-tauri/native-runtime/
+# Native tracking on Android: the models and notices build.rs stages, copied into the APK assets by the Tauri CLI.
+src-tauri/gen/android/app/src/main/assets/models/
+src-tauri/gen/android/app/src/main/assets/THIRD-PARTY-NATIVE-TRACKING.txt
 
 # Generated MediaPipe runtime files
 public/mediapipe/wasm/

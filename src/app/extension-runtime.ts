@@ -49,6 +49,8 @@ export interface ExtensionHostDeps {
   t(): Translate;
   /** Shortcuts the application itself uses; extensions may not take them as global hotkeys. */
   appHotkeys(): string[];
+  /** The avatar's imported .vrma animations (see vrm-animations-ui.ts). */
+  animations?: { names(): string[]; play(name: string, loop?: boolean): boolean; stop(): void };
   /** Stores what the user approved for a plugin. */
   saveGrants(id: string, grants: ExtensionGrants): void;
   /** Turns a plugin off as if the user had unticked it, optionally forgetting its consent. */
@@ -481,6 +483,20 @@ export class ExtensionRuntimeHost {
         clearExpression: (name?: string): void => {
           requireCapability('expressions');
           controller.clearExtensionExpressions(manifest.id, name);
+        },
+        animations: (): string[] => {
+          requireCapability('expressions');
+          return deps.animations?.names() ?? [];
+        },
+        playAnimation: (name: string, options?: { loop?: boolean }): boolean => {
+          requireCapability('expressions');
+          requireActive();
+          if (typeof name !== 'string' || !name) throw new Error('playAnimation() needs an animation name.');
+          return deps.animations?.play(name, typeof options?.loop === 'boolean' ? options.loop : undefined) ?? false;
+        },
+        stopAnimation: (): void => {
+          requireCapability('expressions');
+          deps.animations?.stop();
         }
       },
       scene: {

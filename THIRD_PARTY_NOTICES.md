@@ -17,6 +17,7 @@ Versions are the ones in `pnpm-lock.yaml` and `src-tauri/Cargo.lock` for the
 |---|---|---|---|
 | [three.js](https://github.com/mrdoob/three.js) | 0.174.0 | MIT | Copyright © 2010-2025 three.js authors |
 | [@pixiv/three-vrm](https://github.com/pixiv/three-vrm) and its packages (three-vrm-core, -materials-mtoon, -materials-v0compat, -materials-hdr-emissive-multiplier, -node-constraint, -springbone) | 3.5.5 | MIT | Copyright (c) 2019-2026 pixiv Inc. |
+| [@pixiv/three-vrm-animation](https://github.com/pixiv/three-vrm) (VRMA animation clips) | 3.5.5 | MIT | Copyright (c) 2019-2026 pixiv Inc. |
 | [@mediapipe/tasks-vision](https://github.com/google-ai-edge/mediapipe) (JavaScript and WebAssembly runtime in `public/mediapipe/wasm`) | 0.10.x | Apache-2.0 | Copyright Google LLC |
 | [@tauri-apps/api](https://github.com/tauri-apps/tauri), [@tauri-apps/plugin-dialog](https://github.com/tauri-apps/plugins-workspace), [@tauri-apps/plugin-opener](https://github.com/tauri-apps/plugins-workspace) | 2.x | MIT OR Apache-2.0 | Copyright (c) 2017 - Present Tauri Apps Contributors |
 

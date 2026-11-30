@@ -1,4 +1,6 @@
 import './style.css';
+import './app/settings.css';
+import './app/theme.css';
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
@@ -23,6 +25,7 @@ import type { AvatarTransform } from './app/settings';
 import { deleteProfile, findProfile, loadProfiles, profileNameFromPath, saveProfile, type AvatarProfile } from './app/profiles';
 import { loadApplicationSettings, saveApplicationSettings, type ApplicationSettings } from './app/app-settings';
 import { VTubeStudioLink } from './app/vtube-studio';
+import { VrchatOscLink } from './app/vrchat-osc';
 import { initVTubeStudioMode, isVTubeStudioPath, VTUBE_STUDIO_PATH_PREFIX, type VTubeStudioMode } from './app/vtube-studio-mode';
 import { askConfirm, askText, showMessage } from './app/notice';
 import { configureCameraPrivacy, revokeCameraImage } from './app/camera-privacy';
@@ -38,13 +41,18 @@ import { checkForUpdate, installUpdate, officialDownloadPage, showUpdateDialog, 
 import { checkExtensionUpdates } from './app/extension-updates';
 import { askHardwareSurvey, HARDWARE_SURVEY_POLICY_URL, hardwareHash, hardwareSurveyAvailable, hardwareSurveyDue, hardwareSurveyPreview, sendHardwareSurvey, showHardwareSurveyPreview } from './app/hardware-survey';
 import { APP_VERSION, APP_VERSION_LABEL } from './app/version';
+import { installRangeFill } from './app/range-fill';
+import { watchIconButtons } from './app/accessibility';
 import { ExtensionRuntimeHost } from './app/extension-runtime';
 import { referencedAssets } from './extensions/props/model';
 import { PHONE_LINK_CAMERA, PhoneLink, showPhoneLinkDialog, type PhoneLinkDialog, type PhoneLinkInfo, type PhoneServerStatus } from './app/phone-link';
 import { writePublicFile } from './android/public-storage';
 import { deleteStoredAvatar, initMobileLayer, isMobile, isMobileDevice, isPhoneCameraActive, mobilePixelRatio, pickAvatarFile, pickExtensionZip, resolveAvatarUrl, type MobileLayer } from './android';
+import { CAMERA_CLAIM_EVENT, type CameraClaim } from './android/camera-claim';
 import { fileUrl, fileUrlSync, isUserFilePath, pickUserFile, runFileAccessMigration, usableFilePath } from './app/file-access';
 import { mountFileLibrary, type FileLibraryView } from './app/file-library-ui';
+import { carriedCalibration, mountCalibrationProfiles, touchesCalibration, type CalibrationProfilesView } from './app/calibration-profiles';
+import { createVrmAnimations } from './app/vrm-animations-ui';
 import { deleteConfig as deletePngConfig, initPngTuber, isPngTuberPath, pngTuberPath, type PngTuberAvatar, type PngTuberModule } from './pngtuber';
 
 const root = document.querySelector<HTMLElement>('#app')!;
@@ -108,8 +116,22 @@ const uiEvents: UiEvents = {
   onDebugPanel: (visible) => void setDebugPanel(visible),
   onHardwareSurveyPreview: () => void showHardwareSurveyPreview(t)
 };
+installRangeFill();
+watchIconButtons();
 let ui: Ui = createUi(root, settings, applicationSettings, uiEvents);
+const vrmAnimations = createVrmAnimations({
+  t: () => t,
+  getVrm: () => loader.vrm,
+  getEntries: () => settings.vrmAnimations,
+  setEntries: (entries) => updateSettings({ vrmAnimations: entries }),
+  reservedKeys: () => [applicationSettings.resetHotkey, applicationSettings.centerHotkey, applicationSettings.calibrateHotkey, applicationSettings.streamHotkey, applicationSettings.toggleUiHotkey, ...Object.values(settings.expressionHotkeys)].filter(Boolean),
+  canPlay: () => appView === 'editor' && !pngTuber?.active && !vtsMode?.active,
+  status: (text, error) => ui.setStatus(text, error),
+  onImportProgress: (percent, name) => importProgress(percent, name)
+});
+vrmAnimations.mount(root.querySelector<HTMLElement>('#vrm-animations'));
 let fileLibrary: FileLibraryView | undefined = mountLibrary();
+let calibrationProfiles: CalibrationProfilesView | undefined = mountCalibrationPanel();
 /** Home → Live2D: our face tracking drives a Live2D model in VTube Studio (desktop only; see vtube-studio-mode.ts). */
 const vtubeStudio = isMobileDevice() ? undefined : new VTubeStudioLink({
   onState: (state) => vtsMode?.setState(state),
@@ -118,9 +140,11 @@ const vtubeStudio = isMobileDevice() ? undefined : new VTubeStudioLink({
     saveApplicationSettings(applicationSettings);
   }
 });
+/** Stream → VRChat (OSC, Beta): face tracking to VRChat as VRCFaceTracking parameters (desktop only; see vrchat-osc.ts). */
+const vrchatOsc = isMobileDevice() ? undefined : new VrchatOscLink((state, error, avatar) => ui.setVrchatOscStatus(state, error, avatar));
 const avatarRenderer = new AvatarRenderer(document.querySelector<HTMLElement>('#canvas-host')!, applicationSettings.renderPowerPreference);
 const loader = new VrmLoader(avatarRenderer);
-/** The web tracker (MediaPipe in the WebView): the default, and always the phone camera's and Android's. */
+/** The web tracker (MediaPipe in the WebView): the default, and always the phone camera's. */
 const webTracker = new FaceTracker();
 /** The native tracker (Settings → Tracking engine, Beta); created the first time it is used. */
 let nativeTracker: NativeTracker | undefined;
@@ -128,7 +152,7 @@ let nativeTracker: NativeTracker | undefined;
  * Whether this build has the native plugin. Answered once; a run left over from
  * before a reload (the page went, the Rust tracker kept the camera) is stopped first.
  */
-const nativeReady: Promise<boolean> = isMobileDevice() ? Promise.resolve(false) : nativeTrackingAvailable().then(async (available) => {
+const nativeReady: Promise<boolean> = nativeTrackingAvailable().then(async (available) => {
   if (available) await invoke('plugin:lithing-tracking|stop').catch(() => undefined);
   return available;
 });
@@ -246,7 +270,8 @@ const extensionRuntime = new ExtensionRuntimeHost({
   },
   getLocale: () => applicationSettings.locale,
   t: () => t,
-  appHotkeys: () => [applicationSettings.resetHotkey, applicationSettings.centerHotkey, applicationSettings.calibrateHotkey, applicationSettings.streamHotkey, applicationSettings.toggleUiHotkey, ...Object.values(settings.expressionHotkeys)].filter(Boolean),
+  animations: { names: () => vrmAnimations.names(), play: (name, loop) => vrmAnimations.playByName(name, loop), stop: () => vrmAnimations.stop() },
+  appHotkeys: () => [applicationSettings.resetHotkey, applicationSettings.centerHotkey, applicationSettings.calibrateHotkey, applicationSettings.streamHotkey, applicationSettings.toggleUiHotkey, applicationSettings.calibrationProfileHotkey, ...Object.values(settings.expressionHotkeys)].filter(Boolean),
   saveGrants: (id, grants) => {
     const extension = loadExtensions().find((item) => item.id === id);
     if (extension) saveExtension({ ...extension, grants });
@@ -343,7 +368,8 @@ async function loadModel(pathOverride?: string, profile?: AvatarProfile): Promis
       if (currentProfile) saveCurrentProfile(false);
       settings = {
         ...structuredClone(defaultSettings),
-        ...machineSettings(settings)
+        ...machineSettings(settings),
+        ...carriedCalibration(applicationSettings.activeCalibrationProfile, settings, defaultSettings)
       };
       saveSettings(settings);
       loader.setTransform(settings.avatarTransform);
@@ -375,6 +401,7 @@ async function loadModel(pathOverride?: string, profile?: AvatarProfile): Promis
     }
     tracking = neutralTracking;
     controller.reset();
+    vrmAnimations.refresh();
     tracker.calibrate();
     accessoryStudio?.onAvatarLoaded();
     handProps?.onAvatarLoaded();
@@ -456,7 +483,7 @@ async function openTracking(cameraId: string, stream?: MediaStream): Promise<voi
 
 /**
  * The engine for the next start: native when Settings asks for it and this
- * build has it, the web tracker for the phone's stream, on Android and otherwise.
+ * build has it (desktop and Android), the web tracker for the phone's stream and otherwise.
  */
 async function engineFor(stream?: MediaStream): Promise<TrackingEngine> {
   if (stream || !await nativeEngineWanted()) return webTracker;
@@ -465,7 +492,7 @@ async function engineFor(stream?: MediaStream): Promise<TrackingEngine> {
 
 /** Whether a local camera opens on the native engine (Settings asks for it and this build has it). */
 async function nativeEngineWanted(): Promise<boolean> {
-  return settings.trackingEngine === 'native' && !isMobileDevice() && await nativeReady;
+  return settings.trackingEngine === 'native' && await nativeReady;
 }
 
 function ensureNativeTracker(): NativeTracker {
@@ -892,7 +919,7 @@ async function createVTubeStudioProfile(): Promise<void> {
     path: `${VTUBE_STUDIO_PATH_PREFIX}${id}`,
     kind: 'vts',
     updatedAt: Date.now(),
-    settings: { ...structuredClone(defaultSettings), ...machineSettings(settings) }
+    settings: { ...structuredClone(defaultSettings), ...machineSettings(settings), ...carriedCalibration(applicationSettings.activeCalibrationProfile, settings, defaultSettings) }
   });
   openProfile(id);
 }
@@ -929,7 +956,16 @@ function pngTuberDeps() {
     },
     setStatus: (message: string, error?: boolean) => ui.setStatus(message, error),
     ensureMicrophone: () => { if (!settings.microphoneMouthEnabled) void startMicrophone(settings.microphoneId, true); },
-    showStage: () => { ui.showEditor(); appView = 'editor'; },
+    showStage: () => {
+      // A tab a sprite has no use for (hidden by pngtuber.css) must not stay open behind the others.
+      if (document.querySelector('[data-sidebar-tab].active:is([data-sidebar-tab="expressions"], [data-sidebar-tab="modules"], [data-sidebar-tab="debug"])')) {
+        document.querySelector<HTMLButtonElement>('[data-sidebar-tab="tracking"]')?.click();
+      }
+      // Coming from a VRM preview on the home screen: that preview must not stay up with the sprite.
+      if (previewingProfile) { previewRequestId++; loader.cancelPendingLoad(); previewingProfile = undefined; previewTransform = undefined; ui.hideAvatarPreview(); }
+      ui.showEditor();
+      appView = 'editor';
+    },
     onAvatarReady: (avatar: PngTuberAvatar) => persistPngTuberProfile(avatar)
   };
 }
@@ -943,7 +979,28 @@ function mountLibrary(): FileLibraryView | undefined {
     copyImportedFiles: () => applicationSettings.copyImportedFiles,
     setCopyImportedFiles: (value) => updateApplicationSettings({ copyImportedFiles: value }),
     confirm: (text, button) => askConfirm(t, text, button, true),
-    extraInUse: () => [currentProfile?.path, settings.virtualCameraBackgroundImage, ...(settings.accessories ?? []).map((accessory) => accessory.path)]
+    extraInUse: () => [currentProfile?.path, settings.virtualCameraBackgroundImage, ...(settings.accessories ?? []).map((accessory) => accessory.path), ...(settings.vrmAnimations ?? []).map((animation) => animation.path)]
+  });
+}
+
+/** Tracking → Calibration profile (calibration-profiles.ts); stored with the app-wide settings. */
+function mountCalibrationPanel(): CalibrationProfilesView | undefined {
+  const host = root.querySelector<HTMLElement>('#calibration-profiles');
+  if (!host) return undefined;
+  return mountCalibrationProfiles(host, {
+    t,
+    profiles: () => applicationSettings.calibrationProfiles,
+    activeId: () => applicationSettings.activeCalibrationProfile,
+    store: (calibrationProfiles, activeCalibrationProfile) => updateApplicationSettings({ calibrationProfiles, activeCalibrationProfile }),
+    settings: () => settings,
+    apply: (patch) => {
+      updateSettings(patch);
+      ui.syncCalibrationControls(settings);
+      ui.resetExpressionControls(settings);
+    },
+    askText: (text, initial, button) => askText(t, text, initial, button),
+    confirm: (text, button, danger) => askConfirm(t, text, button, danger),
+    status: (text, error) => ui.setStatus(text, error)
   });
 }
 
@@ -964,6 +1021,7 @@ function updateSettings(patch: Partial<AppSettings>): void {
   saveSettings(settings);
   applySettings(patch);
   if (patch.avatarTransform) ui.resetAvatarControls(settings.avatarTransform);
+  if (touchesCalibration(patch)) calibrationProfiles?.refresh();
   // A new engine starts over on the same camera; the phone camera always stays on the web tracker.
   if ((delegateChanged || (engineChanged && settings.cameraId !== PHONE_LINK_CAMERA)) && trackingActive) void startTracking(settings.cameraId);
   // Each engine lists its own modes; a restart above refreshes them once the camera is open.
@@ -990,6 +1048,7 @@ function applySettings(patch?: Partial<AppSettings>): void {
     applyBackground();
   }
   if (!patch || patch.quality !== undefined) avatarRenderer.setQuality(settings.quality);
+  if (!patch || patch.vrchatOscEnabled !== undefined || patch.vrchatOscHost !== undefined || patch.vrchatOscPort !== undefined) vrchatOsc?.configure(settings.vrchatOscEnabled, settings.vrchatOscHost, settings.vrchatOscPort);
   if ((!patch || patch.quality !== undefined) && isMobile()) avatarRenderer.setPixelRatioCap(mobilePixelRatio(settings.quality));
   if (!patch || patch.cameraFraming !== undefined) avatarRenderer.setCameraFraming(settings.cameraFraming);
   if (!patch || patch.lighting !== undefined) {
@@ -1160,6 +1219,10 @@ window.addEventListener('keydown', (event) => {
     toggleStreamMode(!streamMode);
     return;
   }
+  if (applicationSettings.calibrationProfileHotkey && pressed === normalizeHotkey(applicationSettings.calibrationProfileHotkey)) {
+    calibrationProfiles?.cycle();
+    return;
+  }
   if (pressed === normalizeHotkey(applicationSettings.toggleUiHotkey)) {
     document.body.classList.toggle('ui-hidden');
     return;
@@ -1186,6 +1249,14 @@ if ('__TAURI_INTERNALS__' in window && !isMobileDevice()) {
 // Android gives no close event: the activity is paused, stopped, and may be
 // killed without warning. Extensions get the pause as app-suspend instead.
 if (isMobileDevice()) {
+  // "Use as PC camera" opens the camera in the WebView; a phone has one camera user at a
+  // time, so native tracking (Camera2 in the app) closes it before the page asks.
+  document.addEventListener(CAMERA_CLAIM_EVENT, (event) => {
+    if (tracker !== nativeTracker || !nativeTracker) return;
+    const native = nativeTracker;
+    trackingActive = false;
+    (event as CustomEvent<CameraClaim>).detail.waitFor.push(native.release());
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') void extensionRuntime.suspend();
     else extensionRuntime.resume();
@@ -1240,7 +1311,7 @@ function loop(now: number): void {
   }
   // Read once per frame and share it: update() advances its own smoothing, so a
   // second call in the same frame would step the envelope twice.
-  const micLevel = settings.microphoneMouthEnabled ? audioMouthTracker.update(settings.microphoneSensitivity) : 0;
+  const micLevel = settings.microphoneMouthEnabled ? audioMouthTracker.update(settings.microphoneSensitivity, delta) : 0;
   if (vtsMode?.active && vtubeStudio) {
     const shapes = trackingActive ? tracker.getBlendshapes() : NO_BLENDSHAPES;
     vtubeStudio.send(tracking, shapes, hasEntries(shapes), now, micLevel, settings.eyeSensitivity);
@@ -1269,6 +1340,8 @@ function loop(now: number): void {
       tracker.setTongueTracking(tongueWanted(), settings.perfectSync.tongue);
       tracker.setCheekTuning(settings.perfectSync.cheeks);
       controller.updateGestureExpressions(settings.expressionGestures, handsActive ? hands : NO_HANDS, delta);
+      // Hands the bones the last frame's animation posed back to tracking.
+      vrmAnimations.beginFrame();
       controller.apply(loader.vrm, poseTracking, settings.headSensitivity, settings.bodyMovementRange, settings.mouthSensitivity, settings.mouthThreshold, settings.mouthMax, settings.mouthSmoothing, settings.eyeSensitivity, expressionInput, delta, trackingActive || settings.mouthOnlyMode ? undefined : mouseLook, settings.idleAnimation && !settings.mouthOnlyMode);
       if (profiling) { frameProfiler.end('apply'); frameProfiler.add('apply', -controller.mappingMs); frameProfiler.add('mapping', controller.mappingMs); }
       // Turning hand tracking off left the arms where the last hand was. Keep easing them (and
@@ -1279,6 +1352,8 @@ function loop(now: number): void {
       // After the hands: a held prop poses the arm and fingers over them.
       if (!settings.mouthOnlyMode) handProps?.update(handsActive ? hands : NO_HANDS, handsActive, settings.armRestAngle, delta);
       if (profiling) frameProfiler.end('props');
+      // A playing .vrma clip blends over the tracked body; the face stays tracked.
+      vrmAnimations.update(delta);
       loader.update(delta, settings.springBones && !settings.mouthOnlyMode, settings.adaptivePerformance ? governor.current.springRate : 0);
       if (profiling) frameProfiler.end('vrm');
       // After vrm.update(): the expression manager has reset and applied its morphs; the shape keys go on top.
@@ -1293,6 +1368,11 @@ function loop(now: number): void {
       } else if (perfectSync.writing) perfectSync.release();
       if (profiling) frameProfiler.end('perfectSync');
     }
+  }
+  if (vrchatOsc && settings.vrchatOscEnabled) {
+    // The VRM path already ran the tongue lip guard this frame (running it twice would step its smoothing twice).
+    const oscShapes = loader.vrm && !(previewingProfile && previewTransform && !isMobile()) ? expressionInput.blendshapes : trackingActive && !settings.mouthOnlyMode ? tracker.getBlendshapes() : NO_BLENDSHAPES;
+    vrchatOsc.send(oscShapes, settings.expressionMapping.neutral, tracking, hasEntries(oscShapes), now, micLevel, settings.eyeSensitivity);
   }
   pngTuber?.update(delta, micLevel, tracking);
   ui.setMicLevel(micLevel, audioMouthTracker.signal, audioMouthTracker.gate, audioMouthTracker.running);
@@ -1393,6 +1473,8 @@ function hasEntries(record: Readonly<Record<string, number>>): boolean {
 /** Whether anything uses the tongue: a tongue mapping rule with a target, or tongue shapes Perfect Sync drives. */
 function tongueWanted(): boolean {
   if (tongueCapture || settings.mouthOnlyMode) return Boolean(tongueCapture);
+  // VRChat face-tracking avatars usually have a tongue (TongueOut).
+  if (vrchatOsc && settings.vrchatOscEnabled) return true;
   const mode = settings.perfectSync.mode;
   if (mode !== 'expressions' && drivesGroup(mode, 'tongue') && perfectSync.detection.groups.has('tongue')) return true;
   const rules = settings.expressionMapping.rules;
@@ -1690,8 +1772,16 @@ function resetAvatar(): void {
   ui.setStatus(t('positionResetStatus'));
 }
 
+/**
+ * Center: undoes an accidental right-drag turn or left-drag move — turn back to the default,
+ * face in the middle — keeping the zoom (scale) and the camera framing, and without what
+ * Initial pose also does (recalibrating tracking, clearing expressions, resetting the pose).
+ */
 function centerAvatarFace(): void {
   if (!loader.vrm) { ui.setStatus(t('loadBeforeCenter'), true); return; }
+  const { rotationX, rotationY, rotationZ, positionZ } = defaultSettings.avatarTransform;
+  loader.setTransform({ ...settings.avatarTransform, rotationX, rotationY, rotationZ, positionZ });
+  loader.vrm.scene.updateMatrixWorld(true);
   const centered = loader.getCenteredTransform(settings.cameraFraming.height);
   updateSettings({ avatarTransform: centered });
   ui.resetAvatarControls(centered);
@@ -1976,7 +2066,7 @@ async function importAvatarSettings(file: File): Promise<void> {
 /** App-wide settings from a complete export that mean the same on a phone; the rest describes the PC it was made on. */
 function portableApplicationSettings(imported: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
   if (!imported) return undefined;
-  const portable: Array<keyof ApplicationSettings> = ['locale', 'autoSave', 'profilePreviewsEnabled', 'confirmProfileDelete', 'enableExtensions', 'accentTheme', 'checkForUpdates', 'showDebugTools', 'warnBeforeCameraImage'];
+  const portable: Array<keyof ApplicationSettings> = ['locale', 'autoSave', 'profilePreviewsEnabled', 'confirmProfileDelete', 'enableExtensions', 'accentTheme', 'checkForUpdates', 'updateChannel', 'showDebugTools', 'warnBeforeCameraImage', 'reduceMotion', 'interfaceScale', 'textScale', 'highContrast', 'alwaysShowFocus', 'underlineLinks', 'haptics'];
   return Object.fromEntries(portable.filter((key) => key in imported).map((key) => [key, imported[key]]));
 }
 
@@ -1987,7 +2077,7 @@ function openProfile(id: string): void {
   if (!profile) return;
   // Keep the device and performance choices: the profile snapshot would
   // otherwise roll them back to whatever was current when it was last saved.
-  saveSettings({ ...profile.settings, ...machineSettings(settings) });
+  saveSettings({ ...profile.settings, ...machineSettings(settings), ...carriedCalibration(applicationSettings.activeCalibrationProfile, settings, profile.settings) });
   sessionStorage.setItem('vtuber-lite-open-profile', profile.id);
   window.location.reload();
 }
@@ -2124,8 +2214,12 @@ async function rebuildLocalizedUi(reopenSettings: boolean): Promise<void> {
   trackingDebug = undefined;
   debugPanelWanted = false;
   fileLibrary?.dispose();
+  calibrationProfiles?.dispose();
   ui = createUi(root, settings, applicationSettings, uiEvents);
+  if (vrchatOsc) ui.setVrchatOscStatus(vrchatOsc.current, vrchatOsc.lastError, vrchatOsc.avatarInfo);
+  vrmAnimations.mount(root.querySelector<HTMLElement>('#vrm-animations'));
   fileLibrary = mountLibrary();
+  calibrationProfiles = mountCalibrationPanel();
   shownCameraModes = '';
   expressionStudio = createExpressionStudio();
   syncPhoneServerStatus();
@@ -2189,7 +2283,7 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
   // (offline, site down) never blocks the application check.
   void checkExtensionUpdates(loadExtensions()).then((updates) => ui.setExtensionUpdates(updates)).catch(() => undefined);
   try {
-    const update = await checkForUpdate(APP_VERSION);
+    const update = await checkForUpdate(APP_VERSION, applicationSettings.updateChannel);
     applicationSettings = { ...applicationSettings, lastUpdateCheck: Date.now() };
     saveApplicationSettings(applicationSettings);
     if (!update) {

@@ -8,6 +8,7 @@ import { normalizeEyeCalibration, type EyeCalibration } from './eye-openness';
 import { normalizeGazeCalibration, type GazeCalibration } from './gaze';
 import { defaultPropsSettings, normalizeProps, type PropsSettings } from '../extensions/props/model';
 import { validCameraModes, type CameraModeSetting } from './camera-mode';
+import { normalizeVrmAnimations, type VrmAnimationEntry } from './vrm-animation-list';
 
 /** A gesture the tracker recognises (not `none`). */
 export type BindableGesture = Exclude<HandGesture, 'none'>;
@@ -80,6 +81,11 @@ export interface AppSettings {
   eyeOpenness: number;
   /** VTube Studio profiles: the Live2D model (VTube Studio's model id) this profile belongs to; '' until one is linked. */
   vtubeStudioModelId: string;
+  /** VRChat (OSC, Beta): send the face tracking to VRChat as VRCFaceTracking parameters. Belongs to this machine. */
+  vrchatOscEnabled: boolean;
+  /** Where VRChat listens: this PC or another one on the local network. */
+  vrchatOscHost: string;
+  vrchatOscPort: number;
   /** The user's eyes open and closed, from Calibrate eyes; null adapts from defaults. Belongs to this machine (face, glasses, room). */
   eyeCalibration: EyeCalibration | null;
   /** Experimental: the user's raw gaze at the screen's centre and edges, from Calibrate pupils; null keeps the forward gaze baseline. Belongs to this machine. */
@@ -134,6 +140,8 @@ export interface AppSettings {
   accessories: AccessoryDefinition[];
   /** Hand Props: the props made for this avatar and how the hand holds them (see extensions/props). */
   props: PropsSettings;
+  /** VRM Animation clips imported for this avatar (see vrm-animations.ts). */
+  vrmAnimations: VrmAnimationEntry[];
 }
 
 export type AccessoryKind = 'sword' | 'helmet' | 'marker' | 'external';
@@ -195,7 +203,7 @@ export interface ExpressionTrackingSettings {
 
 const key = 'vtuber-lite-settings';
 const versionKey = 'vtuber-lite-settings-version';
-const currentVersion = 36;
+const currentVersion = 37;
 const mobileRuntime = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 export function usesLegacyLighting(lighting?: LightingSettings): boolean {
@@ -251,6 +259,9 @@ export const defaultSettings: AppSettings = {
   glassesTrackingMode: false,
   eyeOpenness: 0.5,
   vtubeStudioModelId: '',
+  vrchatOscEnabled: false,
+  vrchatOscHost: '127.0.0.1',
+  vrchatOscPort: 9000,
   eyeCalibration: null,
   gazeCalibration: null,
   gazeAuto: false,
@@ -320,6 +331,7 @@ export const defaultSettings: AppSettings = {
   quality: 'medium'
   , accessories: []
   , props: structuredClone(defaultPropsSettings)
+  , vrmAnimations: []
 };
 
 export function loadSettings(): AppSettings {
@@ -381,6 +393,7 @@ export function normalizeSettings(stored: Partial<AppSettings>, version: number)
     accessories: Array.isArray(stored.accessories) ? stored.accessories : [],
     // Hand Props arrived in version 31; normalizeProps fills in everything older profiles lack.
     props: normalizeProps(stored.props),
+    vrmAnimations: normalizeVrmAnimations(stored.vrmAnimations),
     // Version 32 added the hand tracking quality.
     handTrackingQuality: isHandTrackingQuality(stored.handTrackingQuality) ? stored.handTrackingQuality : defaultSettings.handTrackingQuality,
     handTrackingWorker: stored.handTrackingWorker === true,
@@ -399,7 +412,11 @@ export function normalizeSettings(stored: Partial<AppSettings>, version: number)
     eyeCalibration: normalizeEyeCalibration(stored.eyeCalibration) ?? null,
     // The pupil calibration (experimental) came later; none stored keeps the forward gaze.
     gazeCalibration: normalizeGazeCalibration(stored.gazeCalibration) ?? null,
-    gazeAuto: stored.gazeAuto === true
+    gazeAuto: stored.gazeAuto === true,
+    // Version 37 added VRChat (OSC); off until switched on.
+    vrchatOscEnabled: stored.vrchatOscEnabled === true,
+    vrchatOscHost: typeof stored.vrchatOscHost === 'string' && stored.vrchatOscHost.trim() ? stored.vrchatOscHost.trim().slice(0, 64) : defaultSettings.vrchatOscHost,
+    vrchatOscPort: Number.isInteger(stored.vrchatOscPort) && stored.vrchatOscPort! >= 1 && stored.vrchatOscPort! <= 65535 ? stored.vrchatOscPort! : defaultSettings.vrchatOscPort
   };
   if (merged.lowLightMode && merged.highLightMode) merged.highLightMode = false;
   return merged;
@@ -539,6 +556,9 @@ export function machineSettings(settings: AppSettings): Partial<AppSettings> {
     gazeCalibration: settings.gazeCalibration
     , backgroundMode: settings.backgroundMode
     , chromaColor: settings.chromaColor
+    , vrchatOscEnabled: settings.vrchatOscEnabled
+    , vrchatOscHost: settings.vrchatOscHost
+    , vrchatOscPort: settings.vrchatOscPort
   };
 }
 

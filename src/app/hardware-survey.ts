@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { Translate } from '../locales';
 import type { ApplicationSettings } from './app-settings';
+import { dismissible } from './notice';
 
 /**
  * The optional, anonymous hardware survey (HARDWARE_SURVEY_POLICY.md). The report is
@@ -119,7 +120,9 @@ export function showHardwareSurveyPreview(t: Translate): Promise<void> {
       resolve();
     };
     const release = trapFocus(dialog, close, finish);
-    close.addEventListener('click', finish);
+    // Information only: a click on the backdrop closes it too.
+    const releaseBackdrop = dismissible(modal, () => { releaseBackdrop(); finish(); });
+    close.addEventListener('click', () => { releaseBackdrop(); finish(); });
     close.focus();
     hardwareSurveyPreview()
       .then((json) => { data.textContent = json; })

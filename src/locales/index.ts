@@ -24,7 +24,7 @@ export function isSupportedLocale(value: unknown): value is Locale {
 
 /** `<option>` list for a language picker; each language is named in its own language. */
 export function localeOptions(): string {
-  return supportedLocales.map((locale) => `<option value="${locale}">${dictionaries[locale].meta.language}</option>`).join('');
+  return supportedLocales.map((locale) => `<option value="${locale}" data-flag="${locale}">${dictionaries[locale].meta.language}</option>`).join('');
 }
 
 /** Best match for the system languages (e.g. `pt-BR` → `pt`, `zh-Hans-CN` → `zh-CN`), or undefined. */

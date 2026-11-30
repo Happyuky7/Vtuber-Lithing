@@ -366,12 +366,21 @@ export class AvatarController {
     // again blends back in from wherever the arm is.
     const ease = (seconds: number) => 1 - Math.exp(-Math.max(0, delta) / seconds);
     for (const side of ['left', 'right'] as const) {
-      const hand = hands.find((candidate) => candidate.handedness === side);
+      // A hand with a non-finite number is no hand: NaN would stay in the arm's state for good.
+      const found = hands.find((candidate) => candidate.handedness === side);
+      const hand = found && finiteHand(found) ? found : undefined;
       const direction = side === 'left' ? 1 : -1;
       const upperArm = vrm.humanoid?.getNormalizedBoneNode(`${side}UpperArm`);
       const lowerArm = vrm.humanoid?.getNormalizedBoneNode(`${side}LowerArm`);
       const handBone = vrm.humanoid?.getNormalizedBoneNode(`${side}Hand`);
       const state = this.armState[side] ??= { target: new THREE.Vector3(0, -0.6, 0.35), weight: 0 };
+      if (!Number.isFinite(state.target.x + state.target.y + state.target.z + state.weight + this.handDepth[side])) {
+        state.target.set(0, -0.6, 0.35);
+        state.weight = 0;
+        this.handDepth[side] = 0;
+        this.handMotion[side].velocity.set(0, 0, 0);
+        this.handMotion[side].fresh = false;
+      }
       const newSample = hand ? this.measureHandInterval(side, hand) : false;
       const interval = this.handInterval[side];
       if (hand) {
@@ -460,7 +469,7 @@ export class AvatarController {
     const step = Math.max(0, delta);
     const follow = 1 - Math.exp(-step / Math.max(0.04, this.handInterval[side] * 0.5));
     const fade = 1 - Math.exp(-step / 0.12);
-    if (hand && options.tracking && hand.fingers.length === ARTICULATION_SIZE) {
+    if (hand && options.tracking && hand.fingers.length === ARTICULATION_SIZE && hand.fingers.every(Number.isFinite)) {
       state.target.set(hand.fingers);
       clampArticulation(state.target);
       const canonical = hand.gesture !== 'none' ? CANONICAL_POSES[hand.gesture] : undefined;
@@ -472,7 +481,7 @@ export class AvatarController {
       }
       // Coming back from the rest pose, start from the tracked pose instead
       // of sweeping through whatever was shown last.
-      if (state.weight < 0.01) state.current.set(state.target);
+      if (state.weight < 0.01 || !state.current.every(Number.isFinite)) state.current.set(state.target);
       else for (let index = 0; index < ARTICULATION_SIZE; index++) state.current[index] += (state.target[index] - state.current[index]) * follow;
       state.weight += (1 - state.weight) * fade;
     } else {
@@ -774,4 +783,10 @@ function smoothDamp(current: number, target: number, velocities: TrackingData, k
 function clamp(value: number): number { return Math.min(1, Math.max(0, value)); }
 
 function clampRange(value: number, min: number, max: number): number { return Math.min(max, Math.max(min, value)); }
+
+/** Whether a tracked hand's numbers are all finite (see applyHands). */
+function finiteHand(hand: HandPose): boolean {
+  return Number.isFinite(hand.faceX + hand.faceY + hand.wristDepth)
+    && Number.isFinite(hand.direction[0] + hand.direction[1] + hand.direction[2] + hand.across[0] + hand.across[1] + hand.across[2]);
+}
 

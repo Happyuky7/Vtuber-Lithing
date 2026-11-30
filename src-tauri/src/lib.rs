@@ -9,6 +9,7 @@ mod public_storage;
 mod legacy_data;
 mod phone_link;
 mod virtual_camera;
+mod vrchat_osc;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -27,12 +28,15 @@ pub fn run() {
     #[cfg(target_os = "android")]
     let builder = builder.plugin(app_updates::plugin());
     // Native tracking (Beta): face and hands on ONNX Runtime, off the web view. The page
-    // picks it in Settings; Android and the phone camera keep the web tracker.
+    // picks it in Settings; the phone camera (a stream from the phone) keeps the web tracker.
     #[cfg(all(feature = "native-tracking", any(windows, target_os = "linux")))]
     let builder = {
         native_tracking_dev_models();
         builder.plugin(tauri_plugin_lithing_tracking::init())
     };
+    // Android: the same plugin, fed by its own Camera2 capture (Kotlin) instead of nokhwa.
+    #[cfg(all(feature = "native-tracking", target_os = "android"))]
+    let builder = builder.plugin(tauri_plugin_lithing_tracking::init());
     builder
         // The window is built here, not from the config (`create: false`), so the web view
         // profile can live in the data folder the user chose.
@@ -56,6 +60,7 @@ pub fn run() {
             commands::install_extension_zip_data,
             commands::remove_extension_files,
             commands::get_app_paths,
+            commands::open_app_folder,
             app_storage::set_storage_location,
             app_storage::restart_app,
             commands::dev_extensions,
@@ -69,6 +74,7 @@ pub fn run() {
             file_library::library_list,
             file_library::library_root,
             file_library::library_remove,
+            file_library::library_reveal,
             extension_net::extension_http_request,
             extension_net::extension_catalog,
             extension_hotkeys::extension_hotkey_register,
@@ -87,6 +93,8 @@ pub fn run() {
             phone_link::phone_link_start,
             phone_link::phone_link_stop,
             phone_link::phone_link_send,
+            vrchat_osc::vrchat_osc_configure,
+            vrchat_osc::vrchat_osc_send,
             app_updates::update_check,
             app_updates::update_install,
             hardware_survey::hardware_survey_available,

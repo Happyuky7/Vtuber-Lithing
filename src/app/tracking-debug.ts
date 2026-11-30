@@ -49,6 +49,7 @@ type Side = 'left' | 'right';
 const SIDES: readonly Side[] = ['left', 'right'];
 /** Colours of the two avatar sides, on the camera view and the cards. */
 const SIDE_COLOURS: Readonly<Record<Side, string>> = { left: '#38bdf8', right: '#fb923c' };
+const REJECTED_HAND_COLOUR = '#9ca3af';
 const FACE_COLOUR = 'rgba(236, 241, 250, 0.7)';
 /** Landmark pairs of the hand skeleton: wrist, then each finger from its base. */
 const HAND_BONES = [0, 1, 1, 2, 2, 3, 3, 4, 0, 5, 5, 6, 6, 7, 7, 8, 5, 9, 9, 10, 10, 11, 11, 12, 9, 13, 13, 14, 14, 15, 15, 16, 13, 17, 0, 17, 17, 18, 18, 19, 19, 20];
@@ -222,7 +223,7 @@ export class TrackingDebugView {
     this.panel.innerHTML = `
       <p class="hint">${t('debugTabHint')}</p>
       <div class="dbg-camera"><canvas></canvas><p class="dbg-placeholder">${t('debugNoCamera')}</p></div>
-      <p class="dbg-legend"><span style="--side:${SIDE_COLOURS.left}">${t('debugAvatarLeft')}</span><span style="--side:${SIDE_COLOURS.right}">${t('debugAvatarRight')}</span><span>${t('debugMirroredView')}</span></p>
+      <p class="dbg-legend"><span style="--side:${SIDE_COLOURS.left}">${t('debugAvatarLeft')}</span><span style="--side:${SIDE_COLOURS.right}">${t('debugAvatarRight')}</span><span style="--side:${REJECTED_HAND_COLOUR}">${t('debugHandIgnored')}</span><span>${t('debugMirroredView')}</span></p>
       <label class="check"><input type="checkbox" data-debug-camera /> ${t('debugShowCamera')}</label>
       <label class="check"><input type="checkbox" data-debug-overlay /> ${t('debugStageOverlay')}</label>
       <p class="subheading">${t('debugPerformance')}</p>
@@ -444,7 +445,8 @@ export class TrackingDebugView {
       const hand = debug.hands[index] as HandDetectionDebug;
       const points = hand.image;
       if (!points || points.length < 21) continue;
-      const colour = SIDE_COLOURS[hand.side];
+      // A detection the tracker does not show (not plausible, or still being acquired) is drawn grey.
+      const colour = hand.rejected ? REJECTED_HAND_COLOUR : SIDE_COLOURS[hand.side];
       context.strokeStyle = colour;
       context.fillStyle = colour;
       context.lineWidth = Math.max(1.5, scale * 2.2);
@@ -461,6 +463,16 @@ export class TrackingDebugView {
         context.beginPath();
         context.arc(left + points[point].x * width, top + points[point].y * height, radius, 0, Math.PI * 2);
         context.fill();
+      }
+      if (hand.rejected) {
+        // Why it is ignored (the reason code of hand-plausibility.ts and MediaPipe's score), by the wrist.
+        // The view may be mirrored: place the text through the transform, then draw it unmirrored.
+        const at = context.getTransform().transformPoint(new DOMPoint(left + points[0].x * width, top + points[0].y * height));
+        context.save();
+        context.setTransform(1, 0, 0, 1, 0, 0);
+        context.font = `${Math.round(Math.max(10, scale * 11))}px system-ui, sans-serif`;
+        context.fillText(`${hand.rejected} ${hand.labelScore.toFixed(2)}`, at.x + radius * 2, Math.max(12, at.y - radius * 2));
+        context.restore();
       }
     }
   }
@@ -488,7 +500,7 @@ export class TrackingDebugView {
       let pose = undefined as (typeof hands)[number] | undefined;
       for (const hand of hands) if (hand.handedness === side) pose = hand;
       let detection: HandDetectionDebug | undefined;
-      for (let index = 0; index < debug.handCount; index++) if (debug.hands[index].side === side) detection = debug.hands[index] as HandDetectionDebug;
+      for (let index = 0; index < debug.handCount; index++) if (debug.hands[index].side === side && !debug.hands[index].rejected) detection = debug.hands[index] as HandDetectionDebug;
       this.updateCard(side, handsEnabled ? pose : undefined, detection);
     }
     this.updateFrameTimes();
@@ -700,7 +712,7 @@ export class TrackingDebugView {
       const blendshapes = this.sources.tracker().getBlendshapes();
       if (!recording.shapeNames.length) recording.shapeNames = Object.keys(blendshapes);
       recording.shapes.push(recording.shapeNames.map((name) => Math.round((blendshapes[name] ?? 0) * 1000) / 1000));
-      recording.rows.push([round(elapsed), ...eye(eyes.right), ...eye(eyes.left), round(tracking.blinkLeft), round(tracking.blinkRight), round(debug.gaze?.x ?? 0), round(debug.gaze?.y ?? 0), round(tracking.eyeLookX), round(tracking.eyeLookY), round(tracking.headYaw), round(tracking.headPitch)]);
+      recording.rows.push([round(elapsed), ...eye(eyes.right), ...eye(eyes.left), round(tracking.blinkLeft), round(tracking.blinkRight), round(debug.gaze?.x ?? 0), round(debug.gaze?.y ?? 0), round(tracking.eyeLookX), round(tracking.eyeLookY), round(tracking.headYaw), round(tracking.headPitch), round(eyes.expression ?? 0), round(eyes.right.combined ?? 0), round(eyes.right.wink ?? 0), round(eyes.left.combined ?? 0), round(eyes.left.wink ?? 0)]);
     }
     if (elapsed < EYE_RECORD_SECONDS) {
       setText(this.eyesRecordButton, `${this.t('eyesDebugRecording')} ${Math.ceil(EYE_RECORD_SECONDS - elapsed)} s`);
@@ -711,10 +723,10 @@ export class TrackingDebugView {
     setText(this.eyesRecordButton, this.t('eyesDebugRecord'));
     const side = ['blink', 'gap', 'iris', 'geometry', 'fused', 'output', 'gapOpen', 'gapClosed'];
     const contents = JSON.stringify({
-      kind: 'vtuber-lithing-eye-diagnostic', version: 2, seconds: EYE_RECORD_SECONDS,
+      kind: 'vtuber-lithing-eye-diagnostic', version: 3, seconds: EYE_RECORD_SECONDS,
       context: this.sources.diagnosticContext?.() ?? {},
       calibrated: Boolean(eyes?.right.calibrated),
-      columns: ['time', ...side.map((name) => `right.${name}`), ...side.map((name) => `left.${name}`), 'out.blinkLeft', 'out.blinkRight', 'rawGazeX', 'rawGazeY', 'out.eyeLookX', 'out.eyeLookY', 'out.headYaw', 'out.headPitch'],
+      columns: ['time', ...side.map((name) => `right.${name}`), ...side.map((name) => `left.${name}`), 'out.blinkLeft', 'out.blinkRight', 'rawGazeX', 'rawGazeY', 'out.eyeLookX', 'out.eyeLookY', 'out.headYaw', 'out.headPitch', 'expression', 'right.combined', 'right.wink', 'left.combined', 'left.wink'],
       rows: recording.rows,
       mediapipeTongue: debug.mediapipeTongue,
       cheekWidth: recording.cheeks,

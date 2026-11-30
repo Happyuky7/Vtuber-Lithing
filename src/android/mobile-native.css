@@ -1,0 +1,615 @@
+/*
+ * The phone's native layer: navigation structure (home tabs, settings list and pages),
+ * line icons, Material press feedback, safe areas and bottom sheets. Loaded after
+ * mobile.css and, like it, scoped to :root[data-platform="mobile"]: desktop never
+ * sees any of it.
+ */
+
+:root[data-platform="mobile"] {
+  /* Edge-to-edge: the web view's own insets, or MainActivity.kt's when it reports none. */
+  --m-safe-top: max(env(safe-area-inset-top, 0px), var(--android-inset-top, 0px));
+  --m-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--android-inset-bottom, 0px));
+  --m-safe-left: max(env(safe-area-inset-left, 0px), var(--android-inset-left, 0px));
+  --m-safe-right: max(env(safe-area-inset-right, 0px), var(--android-inset-right, 0px));
+  --m-appbar: 56px;
+  --m-home-nav: 72px;
+  --m-tap: 48px;
+  --m-bg: #0f131a;
+  --m-surface: #161b24;
+  --m-surface-2: #1d2430;
+  --m-line: #262e3b;
+  --m-text: #e8ecf3;
+  --m-muted: #929eb2;
+  --m-i-chevron-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  --m-i-chevron-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5l7 7-7 7'/%3E%3C/svg%3E");
+  --m-i-external: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 4h6v6M20 4l-9 9M18 14v4.5A1.5 1.5 0 0 1 16.5 20h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10'/%3E%3C/svg%3E");
+  --m-i-plus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E");
+  background: var(--m-bg);
+}
+
+/* ---------- An app, not a page ---------- */
+:root[data-platform="mobile"],
+:root[data-platform="mobile"] body { overscroll-behavior: none; }
+:root[data-platform="mobile"] body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+:root[data-platform="mobile"] :is(input, textarea, [contenteditable="true"], code, .notices-body) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+:root[data-platform="mobile"] :is(.settings-columns, .m-settings-list, .home-screen, .m-sheet, .m-phone-cam-body, .tutorial-dialog, .notice-dialog) { overscroll-behavior: contain; }
+
+/* ---------- Icons ---------- */
+:root[data-platform="mobile"] .ui-icon { flex: none; width: 24px; height: 24px; }
+:root[data-platform="mobile"] .m-glyph { display: inline-flex; align-items: center; justify-content: center; vertical-align: -4px; }
+:root[data-platform="mobile"] .m-glyph .ui-icon { width: 20px; height: 20px; }
+:root[data-platform="mobile"] .m-glyph + * , :root[data-platform="mobile"] .m-glyph { margin-inline-end: 6px; }
+:root[data-platform="mobile"] .m-icon-only .m-glyph { margin: 0; }
+:root[data-platform="mobile"] .m-icon-only { display: inline-grid; place-items: center; min-width: var(--m-tap); padding: 0; }
+:root[data-platform="mobile"] .save-state .m-glyph .ui-icon { width: 15px; height: 15px; }
+
+/* The section chevron of every <details>, and the arrows of About's rows. */
+:root[data-platform="mobile"] summary::after {
+  content: '';
+  width: 20px;
+  height: 20px;
+  float: none;
+  background: currentColor;
+  -webkit-mask: var(--m-i-chevron-down) center / contain no-repeat;
+  mask: var(--m-i-chevron-down) center / contain no-repeat;
+  line-height: 1;
+  transition: transform .2s ease;
+}
+:root[data-platform="mobile"] .about-row::after,
+:root[data-platform="mobile"] a.about-row::after {
+  content: '';
+  width: 18px;
+  height: 18px;
+  background: var(--m-muted);
+  -webkit-mask: var(--m-i-chevron-right) center / contain no-repeat;
+  mask: var(--m-i-chevron-right) center / contain no-repeat;
+}
+:root[data-platform="mobile"] a.about-row::after { -webkit-mask-image: var(--m-i-external); mask-image: var(--m-i-external); }
+
+/* ---------- Icon buttons and press feedback ---------- */
+:root[data-platform="mobile"] .m-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: var(--m-tap);
+  min-width: var(--m-tap);
+  height: var(--m-tap);
+  min-height: var(--m-tap);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--m-text);
+}
+:root[data-platform="mobile"] .m-icon-button:active { background: rgba(255, 255, 255, .1); }
+
+/* Material ripple (native-feel.ts adds the wave on pointerdown). */
+:root[data-platform="mobile"] .m-ripple-host { overflow: hidden; isolation: isolate; }
+:root[data-platform="mobile"] .m-ripple {
+  position: absolute;
+  z-index: -1;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .16;
+  pointer-events: none;
+  transform: scale(0);
+  animation: m-ripple .5s cubic-bezier(.2, .6, .35, 1) forwards;
+}
+@keyframes m-ripple { to { opacity: 0; transform: scale(1); } }
+:root[data-platform="mobile"] button:not(:disabled):active { filter: brightness(1.12); }
+:root[data-reduced-motion][data-platform="mobile"] .m-ripple { display: none; }
+
+/* ---------- Home: an app bar, the library and a floating action button ---------- */
+:root[data-platform="mobile"] body.home-mode .home-screen {
+  padding: 0 calc(16px + var(--m-safe-right)) calc(var(--m-home-nav) + var(--m-safe-bottom) + 96px) calc(16px + var(--m-safe-left));
+  background: var(--m-bg);
+}
+:root[data-platform="mobile"] .m-home-bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  min-height: calc(var(--m-appbar) + 8px + var(--m-safe-top));
+  margin: 0 calc(-16px - var(--m-safe-right)) 8px calc(-16px - var(--m-safe-left));
+  padding: var(--m-safe-top) calc(16px + var(--m-safe-right)) 0 calc(16px + var(--m-safe-left));
+  background: rgba(15, 19, 26, .96);
+  backdrop-filter: blur(12px);
+}
+:root[data-platform="mobile"] .m-home-bar .brand.large { gap: 12px; }
+:root[data-platform="mobile"] .m-home-bar .brand-logo { width: 40px; height: 40px; }
+:root[data-platform="mobile"] .m-home-bar .brand.large strong { font-size: calc(20px * var(--text-scale, 1)); }
+:root[data-platform="mobile"] .m-home-bar .brand.large small { color: var(--m-muted); font-size: calc(12px * var(--text-scale, 1)); }
+
+/* 3D avatar | PNGTuber as a segmented button (Live2D is hidden: it needs a PC). */
+:root[data-platform="mobile"] .avatar-type-switch.m-segmented {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 0;
+  margin: 4px 0 6px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #3a4456;
+  border-radius: 99px;
+}
+:root[data-platform="mobile"] .m-segmented button {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  min-height: var(--m-tap);
+  margin: 0;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--m-text);
+  box-shadow: none;
+}
+:root[data-platform="mobile"] .m-segmented button + button { border-left: 1px solid #3a4456; }
+:root[data-platform="mobile"] .m-segmented button.active { background: var(--accent-deep); color: #fff; }
+:root[data-platform="mobile"] .m-segmented strong { font-size: calc(14px * var(--text-scale, 1)); }
+:root[data-platform="mobile"] .m-segmented small { display: none; }
+
+:root[data-platform="mobile"] .home-shell > h2.library-heading { margin: 18px 0 10px; }
+:root[data-platform="mobile"] .profile-grid { gap: 12px; }
+:root[data-platform="mobile"] .profile-card { border-color: var(--m-line); border-radius: 16px; background: var(--m-surface); }
+:root[data-platform="mobile"] .profile-open { width: 100%; border: 0; border-radius: 0; background: transparent; text-align: left; }
+:root[data-platform="mobile"] .profile-open strong { font-size: calc(14px * var(--text-scale, 1)); }
+:root[data-platform="mobile"] .profile-card-actions button { min-height: 40px; border-radius: 99px; }
+/* The floating button creates; the dashed card only stands in for an empty library. */
+:root[data-platform="mobile"] .profile-grid:has(.profile-card) .m-add-avatar { display: none; }
+:root[data-platform="mobile"] .m-add-avatar { min-height: 180px; border-radius: 16px; }
+
+:root[data-platform="mobile"] .home-actions { margin: 0; }
+:root[data-platform="mobile"] .home-actions small { display: none; }
+:root[data-platform="mobile"] .m-fab {
+  position: fixed;
+  right: calc(16px + var(--m-safe-right));
+  bottom: calc(var(--m-home-nav) + var(--m-safe-bottom) + 16px);
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: auto;
+  max-width: calc(100% - 32px);
+  min-height: 56px;
+  padding: 0 20px 0 16px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--accent);
+  color: #fff;
+  font-size: calc(15px * var(--text-scale, 1));
+  font-weight: 700;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .42), 0 2px 6px rgba(0, 0, 0, .3);
+}
+:root[data-platform="mobile"] .m-fab::before {
+  content: '';
+  flex: none;
+  width: 24px;
+  height: 24px;
+  background: currentColor;
+  -webkit-mask: var(--m-i-plus) center / contain no-repeat;
+  mask: var(--m-i-plus) center / contain no-repeat;
+}
+:root[data-platform="mobile"] body:not(.home-mode) .m-fab,
+:root[data-platform="mobile"] body.preview-mode .m-fab { display: none; }
+
+/* ---------- Home bottom navigation (Avatars, PC camera, Settings) ---------- */
+:root[data-platform="mobile"] .m-home-nav {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 75;
+  display: none;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  height: calc(var(--m-home-nav) + var(--m-safe-bottom));
+  padding: 0 var(--m-safe-right) var(--m-safe-bottom) var(--m-safe-left);
+  border-top: 1px solid #222a36;
+  background: #141922;
+}
+:root:not([data-platform="mobile"]) .m-home-nav { display: none; }
+:root[data-platform="mobile"] body.home-mode:not(.preview-mode) .m-home-nav { display: grid; }
+/* A settings category is a pushed page: no tabs under it. */
+:root[data-platform="mobile"] body:has(#settings-modal.m-settings-detail:not(.hidden)) .m-home-nav,
+:root[data-platform="mobile"] body:has(#tutorial-modal:not(.hidden)) .m-home-nav,
+:root[data-platform="mobile"] body:has(.png-studio) .m-home-nav { display: none !important; }
+:root[data-platform="mobile"] :is(.m-home-nav-item, .m-nav-item) {
+  position: relative;
+  display: grid;
+  grid-template-rows: 32px auto;
+  place-items: center;
+  align-content: center;
+  gap: 4px;
+  min-height: 0;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--m-muted);
+  font-size: calc(12px * var(--text-scale, 1));
+  font-weight: 600;
+  line-height: 1.15;
+}
+:root[data-platform="mobile"] :is(.m-home-nav-item, .m-nav-item) svg {
+  box-sizing: content-box;
+  width: 24px;
+  height: 24px;
+  padding: 4px 20px;
+  border-radius: 99px;
+  transition: background-color .2s ease;
+}
+:root[data-platform="mobile"] :is(.m-home-nav-item, .m-nav-item) span { overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-platform="mobile"] :is(.m-home-nav-item, .m-nav-item).m-nav-active { color: var(--m-text); }
+:root[data-platform="mobile"] :is(.m-home-nav-item, .m-nav-item).m-nav-active svg { background: var(--accent-deep); color: #fff; }
+:root[data-platform="mobile"] :is(.m-home-nav-item, .m-nav-item):active svg { transform: none; }
+:root[data-platform="mobile"] .m-nav { height: calc(var(--m-home-nav) + var(--m-safe-bottom)); background: #141922; border-top-color: #222a36; }
+:root[data-platform="mobile"] { --m-nav: var(--m-home-nav); }
+
+/* ---------- Settings: a list of categories, then one page per category ---------- */
+:root[data-platform="mobile"] .m-settings { z-index: 50; background: var(--m-bg); }
+:root[data-platform="mobile"] .m-settings .settings-dialog { background: var(--m-bg); }
+:root[data-platform="mobile"] .m-settings-bar,
+:root[data-platform="mobile"] .m-phone-cam .m-settings-bar {
+  min-height: calc(var(--m-appbar) + var(--m-safe-top));
+  padding: var(--m-safe-top) calc(4px + var(--m-safe-right)) 0 calc(4px + var(--m-safe-left));
+  border-bottom: 0;
+  background: var(--m-bg);
+}
+:root[data-platform="mobile"] .m-settings-bar h1 { margin: 0 0 0 4px; font-size: calc(20px * var(--text-scale, 1)); font-weight: 600; }
+:root[data-platform="mobile"] .m-back-chevron { color: var(--m-text); font-size: 0; }
+/* As a home tab Settings is a destination, not a pushed page: no back arrow at its top level. */
+:root[data-platform="mobile"] .m-settings.m-settings-tab:not(.m-settings-detail) #close-settings { display: none; }
+:root[data-platform="mobile"] .m-settings.m-settings-tab:not(.m-settings-detail) .m-settings-bar h1 { margin-left: 16px; }
+
+:root[data-platform="mobile"] .m-settings-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px calc(8px + var(--m-safe-right)) calc(var(--m-safe-bottom) + 24px) calc(8px + var(--m-safe-left));
+}
+:root[data-platform="mobile"] .m-settings.m-settings-tab .m-settings-list { padding-bottom: calc(var(--m-home-nav) + var(--m-safe-bottom) + 16px); }
+:root[data-platform="mobile"] .m-settings.m-settings-detail .m-settings-list,
+:root[data-platform="mobile"] .m-settings:not(.m-settings-detail) .settings-columns { display: none; }
+:root[data-platform="mobile"] .m-list-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 64px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  color: var(--m-text);
+  font-size: calc(16px * var(--text-scale, 1));
+  text-align: left;
+}
+:root[data-platform="mobile"] .m-list-item[hidden] { display: none; }
+:root[data-platform="mobile"] .m-list-item:active { background: var(--m-surface-2); }
+:root[data-platform="mobile"] .m-list-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(var(--accent-rgb), .16);
+  color: var(--accent-text);
+}
+:root[data-platform="mobile"] .m-list-icon .ui-icon { width: 22px; height: 22px; }
+:root[data-platform="mobile"] .m-list-chevron { width: 20px; height: 20px; color: var(--m-muted); }
+
+/* One pane at a time, sliding in from the side like a pushed screen. */
+:root[data-platform="mobile"] .m-settings .settings-pane { display: none; }
+:root[data-platform="mobile"] .m-settings .settings-pane.active { display: block; animation: m-page-in .22s cubic-bezier(.2, .7, .3, 1); }
+@keyframes m-page-in { from { opacity: .4; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+:root[data-reduced-motion][data-platform="mobile"] .m-settings .settings-pane.active { animation: none; }
+:root[data-platform="mobile"] .m-settings .settings-columns { padding-top: 4px; }
+:root[data-platform="mobile"] .m-group { border-color: var(--m-line); border-radius: 20px; background: var(--m-surface); }
+:root[data-platform="mobile"] .m-group > h2.settings-pane-dup { display: none; }
+:root[data-platform="mobile"] .m-group:has(> h2.settings-pane-dup:first-child) { padding-top: 6px; }
+:root[data-platform="mobile"] .m-group > h3 { margin: 14px 0 6px; color: var(--m-muted); font-size: calc(12px * var(--text-scale, 1)); }
+
+/* ---------- Editor top bar ---------- */
+:root[data-platform="mobile"] .m-appbar {
+  gap: 4px;
+  height: calc(var(--m-appbar) + var(--m-safe-top));
+  padding: var(--m-safe-top) calc(4px + var(--m-safe-right)) 0 calc(4px + var(--m-safe-left));
+  background: linear-gradient(180deg, rgba(15, 19, 26, .96), rgba(15, 19, 26, .82));
+}
+:root[data-platform="mobile"] .m-appbar-title { margin-left: 4px; font-size: calc(19px * var(--text-scale, 1)); font-weight: 600; }
+:root[data-platform="mobile"] .m-appbar .save-state { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 99px; }
+:root[data-platform="mobile"] .m-burger { color: var(--m-text); }
+:root[data-platform="mobile"] .m-burger-active { background: rgba(255, 255, 255, .12); color: var(--m-text); }
+/* Load, Thumbnail and Save are in the menu (and Save in the HUD). */
+:root[data-platform="mobile"] .m-sheet .editor-actions { display: none; }
+
+/* Overflow menu, Material style: icon, label, a check on the chosen gesture. */
+:root[data-platform="mobile"] .m-menu { top: calc(var(--m-appbar) + var(--m-safe-top) - 6px); right: calc(8px + var(--m-safe-right)); min-width: 232px; padding: 8px 0; border-radius: 12px; background: #1d2330; }
+:root[data-platform="mobile"] .m-menu-item {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  min-height: var(--m-tap);
+  padding: 0 16px;
+  border-radius: 0;
+  font-size: calc(15px * var(--text-scale, 1));
+}
+:root[data-platform="mobile"] .m-menu-item > .ui-icon:first-child { color: var(--m-muted); }
+:root[data-platform="mobile"] .m-menu-item:active { background: rgba(255, 255, 255, .08); }
+:root[data-platform="mobile"] .m-menu-checked::after { content: none; }
+:root[data-platform="mobile"] .m-menu-check { width: 20px; height: 20px; color: var(--accent-text); visibility: hidden; }
+:root[data-platform="mobile"] .m-menu-checked .m-menu-check { visibility: visible; }
+:root[data-platform="mobile"] .m-menu-checked > .ui-icon:first-child { color: var(--accent-text); }
+:root[data-platform="mobile"] .m-menu-separator { padding: 12px 16px 6px; border-top: 1px solid var(--m-line); margin-top: 6px; }
+
+/* ---------- HUD: a column of round icon buttons ---------- */
+:root[data-platform="mobile"] .hud { top: calc(var(--m-appbar) + var(--m-safe-top) + 8px); right: calc(10px + var(--m-safe-right)); justify-items: end; }
+:root[data-platform="mobile"] .hud-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+:root[data-platform="mobile"] .hud-actions .m-hud-icon,
+:root[data-platform="mobile"] .hud-actions .m-lock-button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--m-tap);
+  min-width: var(--m-tap);
+  height: var(--m-tap);
+  min-height: var(--m-tap);
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 50%;
+  background: rgba(20, 25, 34, .82);
+  color: var(--m-text);
+  font-size: 0;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .35);
+}
+:root[data-platform="mobile"] .m-hud-icon > :not(.m-hud-glyph):not(#calibration-countdown) { display: none; }
+:root[data-platform="mobile"] .m-hud-glyph,
+:root[data-platform="mobile"] .m-lock-button .ui-icon { width: 22px; height: 22px; }
+:root[data-platform="mobile"] #hud-calibrate #calibration-countdown { position: absolute; inset: 0; display: grid; place-items: center; font-size: calc(15px * var(--text-scale, 1)); font-weight: 700; }
+:root[data-platform="mobile"] #hud-calibrate.counting .m-hud-glyph { opacity: 0; }
+:root[data-platform="mobile"] .m-lock-button.m-locked { border-color: var(--accent-hover); background: var(--accent-deep); color: #fff; }
+
+/* ---------- Scene mode bar ---------- */
+:root[data-platform="mobile"] .m-scene-bar { gap: 8px; padding: 8px; }
+:root[data-platform="mobile"] .m-scene-bar button { display: inline-flex; align-items: center; gap: 8px; min-height: var(--m-tap); }
+:root[data-platform="mobile"] .m-scene-bar .m-scene-exit { width: var(--m-tap); padding: 0; justify-content: center; }
+:root[data-platform="mobile"] .m-scene-bar .ui-icon { width: 20px; height: 20px; }
+:root[data-platform="mobile"] .m-scene-quality { display: inline-flex; align-items: center; gap: 6px; }
+:root[data-platform="mobile"] .m-scene-quality .ui-icon { width: 14px; height: 14px; }
+
+/* ---------- Phone camera page ---------- */
+:root[data-platform="mobile"] .m-phone-cam .m-settings-bar p { display: none; }
+:root[data-platform="mobile"] .m-phone-cam .m-settings-bar h1 { margin-left: 4px; font-size: calc(20px * var(--text-scale, 1)); font-weight: 600; }
+/* As a home tab: no back arrow, and room for the tabs under its footer. */
+:root[data-platform="mobile"] .m-phone-cam.m-phone-cam-tab .m-back-chevron { display: none; }
+:root[data-platform="mobile"] .m-phone-cam.m-phone-cam-tab .m-settings-bar h1 { margin-left: 16px; }
+:root[data-platform="mobile"] .m-phone-cam.m-phone-cam-tab .m-phone-cam-footer { padding-bottom: calc(var(--m-home-nav) + var(--m-safe-bottom) + 10px); }
+
+/* ---------- Dialogs as bottom sheets ---------- */
+:root[data-platform="mobile"] :is(.notice-modal, .sdk-modal) {
+  place-items: end stretch;
+  padding: 0;
+  background: rgba(5, 7, 11, .6);
+  backdrop-filter: none;
+}
+:root[data-platform="mobile"] :is(.notice-modal, .sdk-modal) > :is(.notice-dialog, .sdk-dialog) {
+  width: 100%;
+  max-width: none;
+  max-height: calc(100dvh - var(--m-safe-top) - 24px);
+  overflow-y: auto;
+  margin: 0;
+  padding: 12px calc(20px + var(--m-safe-right)) calc(20px + var(--m-safe-bottom)) calc(20px + var(--m-safe-left));
+  border: 0;
+  border-radius: 28px 28px 0 0;
+  background: #1a202b;
+  box-shadow: 0 -10px 40px rgba(0, 0, 0, .45);
+  animation: m-sheet-in .26s cubic-bezier(.2, .8, .3, 1);
+}
+:root[data-platform="mobile"] :is(.notice-modal, .sdk-modal) > :is(.notice-dialog, .sdk-dialog)::before {
+  content: '';
+  display: block;
+  width: 32px;
+  height: 4px;
+  margin: 0 auto 16px;
+  border-radius: 99px;
+  background: #4a5468;
+}
+:root[data-platform="mobile"] .notice-dialog.notices-dialog { height: calc(100dvh - var(--m-safe-top) - 24px); }
+:root[data-platform="mobile"] .notice-dialog button { min-height: var(--m-tap); border-radius: 99px; }
+@keyframes m-sheet-in { from { transform: translateY(40%); opacity: .3; } to { transform: none; opacity: 1; } }
+:root[data-reduced-motion][data-platform="mobile"] :is(.notice-dialog, .sdk-dialog) { animation: none; }
+
+/* ---------- Things a phone does not use ---------- */
+/* VRMA animations: a key per animation needs a keyboard (and its hint talks about one). */
+:root[data-platform="mobile"] .vrm-animation-item [data-anim-key],
+:root[data-platform="mobile"] #vrm-animations > p.hint:last-of-type { display: none; }
+:root[data-platform="mobile"] .vrm-animation-item { grid-template-columns: var(--m-tap) minmax(0, 1fr) auto var(--m-tap); }
+:root[data-platform="mobile"] .vrm-animation-item button { min-width: var(--m-tap); }
+/* Live2D runs through VTube Studio on a PC: the tutorial's format list leaves it out. */
+:root[data-platform="mobile"] .tutorial-format-grid > div:has(.format-live2d) { display: none; }
+
+/* ---------- Landscape: shorter bars, icon-only tabs ---------- */
+@media (orientation: landscape) and (max-height: 560px) {
+  :root[data-platform="mobile"] { --m-appbar: 48px; --m-home-nav: 56px; --m-nav: 56px; }
+  :root[data-platform="mobile"] :is(.m-home-nav-item, .m-nav-item) { grid-template-rows: 32px; }
+  :root[data-platform="mobile"] :is(.m-home-nav-item, .m-nav-item) span { display: none; }
+  :root[data-platform="mobile"] .m-fab { bottom: calc(var(--m-home-nav) + var(--m-safe-bottom) + 10px); min-height: 48px; }
+  :root[data-platform="mobile"] .hud-actions { flex-direction: row; }
+}
+
+/* ---------- Small fixes of moved controls ---------- */
+/* Face tracking FPS moved from the home screen into Settings → Camera and performance. */
+:root[data-platform="mobile"] #home-face-fps {
+  width: 96px;
+  min-height: var(--m-tap);
+  padding: 0 12px;
+  border: 1px solid #343c4b;
+  border-radius: 8px;
+  background: #11151d;
+  color: var(--m-text);
+  text-align: right;
+}
+/* "Always show the focus outline" is about keyboard focus: a phone has none to show. */
+:root[data-platform="mobile"] label:has(> #app-focus-always),
+:root[data-platform="mobile"] label:has(> #app-focus-always) + .hint { display: none; }
+/* With the floating button creating avatars, an empty library is a line of text, not a second button. */
+:root[data-platform="mobile"] .m-add-avatar { display: none; }
+:root[data-platform="mobile"] .profile-grid > .empty-state { display: block; grid-column: 1 / -1; padding: 48px 16px; color: var(--m-muted); font-size: calc(14px * var(--text-scale, 1)); text-align: center; }
+
+/* ---------- Sliders: only a deliberate sideways drag moves them (range-touch.ts) ---------- */
+/* The slider takes no touches itself; its row lets the page scroll vertically through it. */
+:root[data-platform="mobile"][data-range-touch] input[type="range"] { pointer-events: none; }
+:root[data-platform="mobile"] :is(label, div, li, section):has(> input[type="range"]) { touch-action: pan-y; }
+/* Same size as the thumb in mobile.css; range-touch.ts maps the finger to a value with it. */
+:root[data-platform="mobile"] input[type="range"] { --m-range-thumb: 26px; }
+:root[data-platform="mobile"] input[type="range"]::-webkit-slider-thumb { transition: transform .15s ease, box-shadow .15s ease; }
+:root[data-platform="mobile"] input[type="range"].m-range-dragging::-webkit-slider-thumb {
+  transform: scale(1.15);
+  box-shadow: 0 0 0 9px rgba(var(--accent-rgb), .2);
+}
+
+/* Slider rows: the label and its value on one line, the slider full width under them. */
+:root[data-platform="mobile"] .m-row-stack { grid-template-columns: minmax(0, 1fr) auto; }
+:root[data-platform="mobile"] .m-row-stack > input[type="range"] { grid-row: 2; grid-column: 1 / -1; }
+:root[data-platform="mobile"] .m-row-stack > :is(.range-number, output) { grid-row: 1; grid-column: 2; justify-self: end; }
+:root[data-platform="mobile"] .m-row-stack > .range-number {
+  width: 72px;
+  height: 36px;
+  min-height: 36px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--m-line);
+  border-radius: 10px;
+  background: var(--m-bg);
+  color: var(--m-text);
+  font-size: calc(15px * var(--text-scale, 1));
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* ---------- Drop-downs: a filled, borderless field like a Material exposed menu ---------- */
+:root[data-platform="mobile"] select {
+  min-height: var(--m-tap);
+  padding: 0 38px 0 14px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 12px;
+  background: var(--m-surface-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23929eb2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") right 12px center / 18px 18px no-repeat;
+  color: var(--m-text);
+  font-size: calc(15px * var(--text-scale, 1));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  -webkit-appearance: none;
+  appearance: none;
+}
+:root[data-platform="mobile"] select:disabled { opacity: .5; }
+/* A long choice ("Automatic (follow the system)") wraps the label instead of widening the page. */
+:root[data-platform="mobile"] .m-row { min-width: 0; }
+:root[data-platform="mobile"] .m-row > select { flex: 0 1 auto; min-width: 0; max-width: 58%; margin: 0; }
+
+/* ---------- The editor's bottom sheet ---------- */
+:root[data-platform="mobile"] .m-sheet {
+  --m-sheet-height: min(88dvh, calc(100dvh - var(--m-safe-top) - 24px));
+  --m-sheet-peek: 44dvh;
+  height: var(--m-sheet-height);
+  max-height: var(--m-sheet-height);
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, .07);
+  border-radius: 28px 28px 0 0;
+  background: var(--m-surface);
+  box-shadow: 0 -1px 0 rgba(0, 0, 0, .4), 0 -12px 36px rgba(0, 0, 0, .45);
+  transform: translateY(calc(100% + 8px));
+  /* Emphasised deceleration: quick off the mark, a long soft landing. */
+  transition: transform .42s cubic-bezier(.05, .7, .1, 1), visibility 0s linear .42s;
+  visibility: hidden;
+  will-change: transform;
+}
+:root[data-platform="mobile"] .m-sheet:is(.m-sheet-peek, .m-sheet-open, .m-sheet-dragging) { visibility: visible; transition-delay: 0s; }
+/* Peek slides the same sheet down rather than shortening it; the padding keeps its last rows reachable. */
+:root[data-platform="mobile"] .m-sheet.m-sheet-peek {
+  height: var(--m-sheet-height);
+  transform: translateY(calc(var(--m-sheet-height) - var(--m-sheet-peek)));
+  padding-bottom: calc(var(--m-nav) + var(--m-safe-bottom) + 20px + var(--m-sheet-height) - var(--m-sheet-peek));
+}
+:root[data-platform="mobile"] .m-sheet.m-sheet-open { transform: translateY(0); }
+:root[data-platform="mobile"] .m-sheet.m-sheet-dragging { transition: none; }
+:root[data-reduced-motion][data-platform="mobile"] .m-sheet { transition: visibility 0s; }
+:root[data-platform="mobile"] .m-sheet-handle {
+  height: 36px;
+  margin: 0 0 2px;
+  background: var(--m-surface);
+  touch-action: none;
+}
+:root[data-platform="mobile"] .m-sheet-handle::before { width: 36px; height: 4px; background: #5a6478; transition: background-color .15s ease, width .15s ease; }
+:root[data-platform="mobile"] .m-sheet-dragging .m-sheet-handle::before,
+:root[data-platform="mobile"] .m-sheet-handle:active::before { width: 44px; background: #8a95aa; }
+:root[data-platform="mobile"] .m-sheet-handle:focus-visible { outline: none; }
+:root[data-platform="mobile"] .m-sheet-handle:focus-visible::before { box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .5); }
+:root[data-platform="mobile"] .m-scrim { background: rgba(4, 6, 10, .5); transition: opacity .3s ease; }
+:root[data-platform="mobile"] .m-scrim.m-scrim-dragging { transition: none; }
+/* The status line sits under the handle on every tab: one quiet line, two at most. */
+:root[data-platform="mobile"] .m-sheet > #status {
+  display: -webkit-box;
+  min-height: 0;
+  margin: 0 2px 6px;
+  overflow: hidden;
+  color: var(--m-muted);
+  font-size: calc(13px * var(--text-scale, 1));
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+:root[data-platform="mobile"] .m-sheet > #status:empty { display: none; }
+:root[data-platform="mobile"] .m-sheet > #status.error { color: #ff9ba5; }
+@media (orientation: landscape) and (max-height: 560px) {
+  :root[data-platform="mobile"] .m-sheet,
+  :root[data-platform="mobile"] .m-sheet.m-sheet-peek {
+    height: auto;
+    max-height: none;
+    padding-bottom: 18px;
+    border-radius: 24px 0 0 24px;
+    transform: translateX(calc(100% + 8px));
+  }
+  :root[data-platform="mobile"] .m-sheet:is(.m-sheet-peek, .m-sheet-open) { transform: translateX(0); }
+}
+
+/* ---------- Icons centred in their buttons ---------- */
+/* The HUD buttons keep their label as a zero-size text node for screen readers; in a
+   grid that node took a second row and pushed the icon up. Flex centres the icon alone. */
+:root[data-platform="mobile"] .hud-actions :is(.m-hud-icon, .m-lock-button) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
+:root[data-platform="mobile"] :is(.m-icon-button, .m-icon-only, .m-list-icon, .m-scene-exit) { line-height: 0; }
+:root[data-platform="mobile"] :is(.m-icon-button, .m-list-icon, .m-hud-icon, .m-lock-button, .m-nav-item, .m-home-nav-item, .m-menu-item, .m-fab, .m-scene-bar button) svg { display: block; flex: none; }
+:root[data-platform="mobile"] .m-scene-bar .m-scene-exit { display: inline-flex; align-items: center; justify-content: center; width: var(--m-tap); min-width: var(--m-tap); padding: 0; }
+
+/* ---------- Home library cards ---------- */
+/* Name above date: side by side, a long file name broke one letter per line. */
+:root[data-platform="mobile"] .profile-open > span:last-child { display: grid; gap: 2px; min-height: 0; padding: 12px 14px 8px; }
+:root[data-platform="mobile"] .profile-open > span:last-child strong {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+:root[data-platform="mobile"] .profile-card-actions { gap: 8px; padding: 4px 12px 12px; }
+
+/* ---------- Desktop-only actions in shared screens ---------- */
+/* "Show in folder" opens the file manager of a PC; Android has no such call (file_library.rs). */
+:root[data-platform="mobile"] .file-library-actions > .icon-button { display: none; }

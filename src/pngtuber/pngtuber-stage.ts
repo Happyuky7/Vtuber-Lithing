@@ -48,14 +48,8 @@ export class PngTuberStage {
   private blinkFor = 0;
 
   private options: PngTuberOptions = { ...defaultPngTuberOptions };
-  private onMoved?: (offsetX: number, offsetY: number) => void;
 
   constructor(private readonly host: HTMLElement) {}
-
-  /** Reports a drag so the offsets can be persisted and the sliders synced. */
-  setMoveListener(listener: (offsetX: number, offsetY: number) => void): void {
-    this.onMoved = listener;
-  }
 
   get ready(): boolean {
     return this.images.idle !== undefined;
@@ -74,56 +68,23 @@ export class PngTuberStage {
     this.host.append(canvas);
     this.canvas = canvas;
     this.context = canvas.getContext('2d') ?? undefined;
-    this.installDrag(canvas);
+    // Not draggable: it stays where the position sliders put it, also while streaming. The
+    // canvas still takes the pointer, so the hidden 3D avatar under it is never moved either.
+    canvas.style.touchAction = 'none';
     this.observer = new ResizeObserver(() => this.resize());
-    this.observer.observe(this.host);
+    this.observer.observe(canvas);
     document.body.classList.add('pngtuber-active');
     this.resize();
-  }
-
-  /**
-   * Dragging moves the sprite. The listeners go on this canvas, which sits above
-   * the 3D one, so installMouseControls() never sees these events.
-   */
-  private installDrag(canvas: HTMLCanvasElement): void {
-    canvas.style.touchAction = 'none';
-    let start: { x: number; y: number; offsetX: number; offsetY: number } | undefined;
-
-    canvas.addEventListener('pointerdown', (event) => {
-      start = { x: event.clientX, y: event.clientY, offsetX: this.options.offsetX, offsetY: this.options.offsetY };
-      canvas.setPointerCapture(event.pointerId);
-      canvas.style.cursor = 'grabbing';
-    });
-    canvas.addEventListener('pointermove', (event) => {
-      if (!start) return;
-      const width = Math.max(1, this.host.clientWidth);
-      const height = Math.max(1, this.host.clientHeight);
-      const offsetX = Math.min(1, Math.max(-1, start.offsetX + (event.clientX - start.x) / width));
-      const offsetY = Math.min(1, Math.max(-1, start.offsetY + (event.clientY - start.y) / height));
-      this.options.offsetX = offsetX;
-      this.options.offsetY = offsetY;
-      this.onMoved?.(offsetX, offsetY);
-    });
-    const end = (event: PointerEvent) => {
-      if (!start) return;
-      start = undefined;
-      canvas.style.cursor = 'grab';
-      if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
-    };
-    canvas.addEventListener('pointerup', end);
-    canvas.addEventListener('pointercancel', end);
-    canvas.style.cursor = 'grab';
   }
 
   private resize(): void {
     if (!this.canvas) return;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    const width = Math.max(1, this.host.clientWidth);
-    const height = Math.max(1, this.host.clientHeight);
+    // The canvas's own box (CSS sizes it: the whole stage, or a framed box in the editor).
+    const width = Math.max(1, this.canvas.clientWidth);
+    const height = Math.max(1, this.canvas.clientHeight);
     this.canvas.width = Math.round(width * ratio);
     this.canvas.height = Math.round(height * ratio);
-    this.canvas.style.width = '100%';
-    this.canvas.style.height = '100%';
     this.context?.setTransform(ratio, 0, 0, ratio, 0, 0);
   }
 
@@ -203,7 +164,9 @@ export class PngTuberStage {
     const drawHeight = sprite.naturalHeight * fit;
     context.imageSmoothingQuality = 'high';
     context.drawImage(sprite, (width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight);
-    return target.toDataURL('image/png');
+    // A cross-origin sprite taints the canvas; no thumbnail then, but the profile must still be saved.
+    try { return target.toDataURL('image/png'); }
+    catch { return undefined; }
   }
 
   dispose(): void {

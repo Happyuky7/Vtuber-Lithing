@@ -111,7 +111,7 @@ export class HandProps {
     this.workspace.innerHTML = `
       <div class="scene-toolbar props-toolbar"><strong>${t('propsStudioTitle')}</strong>
         <button data-props-hold></button><button data-props-drink>${t('propsDrink')}</button>
-        <button data-props-close title="${t('close')}">×</button></div>
+        <button data-props-close title="${t('close')}" aria-label="${t('close')}">×</button></div>
       <aside class="scene-hierarchy props-list"><header><strong>${t('propsList')}</strong><span data-props-count>0</span></header>
         <div class="props-templates">${PROP_TEMPLATES.map((template) => `<button data-props-add="${template}" title="${t(TEMPLATE_LABELS[template])}">${icon(template)}<span>${t(TEMPLATE_LABELS[template])}</span></button>`).join('')}</div>
         <div data-props-items></div>

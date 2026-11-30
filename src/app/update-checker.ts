@@ -1,9 +1,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { Translate } from '../locales';
+import type { UpdateChannel } from './app-settings';
 
-/** The project's update server; official releases only, never pre-releases. */
+/** The project's update server: stable releases, and pre-releases for the Beta channel. */
 const updateManifest = 'https://updater.vtuber-lithing.happyuky7.com/latest.json';
+const betaManifest = 'https://updater.vtuber-lithing.happyuky7.com/beta.json';
 const releasesPage = 'https://github.com/Happyuky7/Vtuber-Lithing/releases';
 /** Where users are sent when an update cannot be installed safely. */
 export const officialDownloadPage = 'https://vtuber-lithing.happyuky7.com/download';
@@ -48,16 +50,16 @@ function problem(error: unknown): UpdateProblem {
  * the system installer. Other builds (dev, the streaming copy, forks built by hand)
  * read the same latest.json and only announce the release.
  */
-export async function checkForUpdate(currentVersion: string): Promise<UpdateInfo | undefined> {
+export async function checkForUpdate(currentVersion: string, channel: UpdateChannel = 'stable'): Promise<UpdateInfo | undefined> {
   try {
-    const update = await invoke<{ version: string; notes: string } | null>('update_check');
+    const update = await invoke<{ version: string; notes: string } | null>('update_check', { channel });
     if (!update) return undefined;
     return { version: update.version, url: `${releasesPage}/tag/v${update.version}`, notes: update.notes, installable: true };
   } catch (error) {
     // `manual`: this release is installed from the download page (latest.json says so, or it
     // has no signed installer for this platform). Same as a build that cannot install: announce it.
     if (!String(error).startsWith('unsupported') && !String(error).startsWith('manual')) throw problem(error);
-    return announceOnly(currentVersion);
+    return announceOnly(currentVersion, channel);
   }
 }
 
@@ -78,16 +80,22 @@ export async function installUpdate(onProgress: (percent: number) => void): Prom
   }
 }
 
-async function announceOnly(currentVersion: string): Promise<UpdateInfo | undefined> {
+async function announceOnly(currentVersion: string, channel: UpdateChannel): Promise<UpdateInfo | undefined> {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 8000);
-  try {
-    const response = await fetch(updateManifest, { cache: 'no-store', signal: controller.signal });
+  const read = async (url: string) => {
+    const response = await fetch(url, { cache: 'no-store', signal: controller.signal });
     if (!response.ok) throw new UpdateProblem('unreachable', `update server ${response.status}`);
     const release = await response.json() as { version?: string; notes?: string };
     const version = release.version?.replace(/^v/i, '').trim();
-    if (!version) return undefined;
-    return compareVersions(version, currentVersion) > 0 ? { version, url: officialDownloadPage, notes: release.notes ?? '' } : undefined;
+    return version ? { version, notes: release.notes ?? '' } : undefined;
+  };
+  try {
+    // Beta keeps the newer of the two, like the backend; a missing beta.json is not an error.
+    const [stable, beta] = await Promise.all([read(updateManifest), channel === 'beta' ? read(betaManifest).catch(() => undefined) : undefined]);
+    const release = beta && (!stable || compareVersions(beta.version, stable.version) > 0) ? beta : stable;
+    if (!release) return undefined;
+    return compareVersions(release.version, currentVersion) > 0 ? { ...release, url: officialDownloadPage } : undefined;
   } catch (error) {
     throw error instanceof UpdateProblem ? error : new UpdateProblem('unreachable', String(error));
   } finally {
@@ -121,11 +129,16 @@ export function showUpdateNotice(title: string, text: string, buttons: Array<{ l
   document.body.append(modal);
 }
 
-/** Semantic version comparison; a pre-release sorts before its release. */
+/**
+ * Semantic version comparison; a pre-release sorts before its release, and its parts compare
+ * numerically when they are numbers (1.1.0-beta.10 after 1.1.0-beta.2). Build metadata is ignored.
+ */
 export function compareVersions(a: string, b: string): number {
   const parse = (version: string) => {
-    const [core, pre = ''] = version.split('-', 2);
-    return { parts: core.split('.').map((part) => Number.parseInt(part, 10) || 0), pre };
+    const plain = version.trim().replace(/^v/i, '').split('+')[0];
+    const dash = plain.indexOf('-');
+    const core = dash < 0 ? plain : plain.slice(0, dash);
+    return { parts: core.split('.').map((part) => Number.parseInt(part, 10) || 0), pre: dash < 0 ? '' : plain.slice(dash + 1) };
   };
   const left = parse(a);
   const right = parse(b);
@@ -136,7 +149,20 @@ export function compareVersions(a: string, b: string): number {
   if (left.pre === right.pre) return 0;
   if (!left.pre) return 1;
   if (!right.pre) return -1;
-  return left.pre < right.pre ? -1 : 1;
+  const x = left.pre.split('.');
+  const y = right.pre.split('.');
+  for (let index = 0; index < Math.max(x.length, y.length); index++) {
+    if (x[index] === undefined) return -1;
+    if (y[index] === undefined) return 1;
+    const xNumber = /^\d+$/.test(x[index]);
+    const yNumber = /^\d+$/.test(y[index]);
+    if (xNumber && yNumber) {
+      const difference = Number(x[index]) - Number(y[index]);
+      if (difference !== 0) return Math.sign(difference);
+    } else if (xNumber !== yNumber) return xNumber ? -1 : 1;
+    else if (x[index] !== y[index]) return x[index] < y[index] ? -1 : 1;
+  }
+  return 0;
 }
 
 /** Dialog announcing a new version, styled like the other notices. */

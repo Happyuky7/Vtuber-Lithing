@@ -1,8 +1,9 @@
 import type { Category, FaceLandmarker, FaceLandmarkerResult, HandLandmarker, HandLandmarkerResult, NormalizedLandmark } from '@mediapipe/tasks-vision';
 import { ARTICULATION_SIZE, clampArticulation, createHandFeatures, GestureClassifier, measureHand, OneEuroFilter, type HandArticulation, type HandFeatures, type HandGesture, type Landmark } from './hand-pose';
 import type { HandDetectorOptions, HandWorkerReply, HandWorkerRequest } from './hand-worker';
+import { HAND_GATE, HandAcquisition, handConfidence, judgeHand, measureHandShape, sameHand, type FaceRegion, type HandRejection, type HandShape } from './hand-plausibility';
 import type { DetectionResult, DetectionWorkerReply, DetectionWorkerRequest, LightProcessing } from './detection-worker';
-import { EyeOpenness, measureEyeGeometry, type EyeCalibration, type EyeCues, type EyesDebugInfo } from './eye-openness';
+import { EyeOpenness, eyeExpressionLevel, measureEyeGeometry, type EyeCalibration, type EyeCues, type EyesDebugInfo } from './eye-openness';
 import { mapGazeAxis, type GazeCalibration } from './gaze';
 import { MotionPredictor } from './motion-predictor';
 import { TongueDetector, type TongueTuning } from './tongue-detector';
@@ -62,13 +63,15 @@ export interface HandPose {
 /** Finger filter and gesture state of one avatar side. */
 export interface HandSideState {
   fingers: HandArticulation;
+  /** One measurement, checked before it is filtered into fingers. */
+  scratch: HandArticulation;
   filter: OneEuroFilter;
   classifier: GestureClassifier;
   features: HandFeatures;
 }
 
 function createHandSideState(): HandSideState {
-  return { fingers: new Float32Array(ARTICULATION_SIZE), filter: new OneEuroFilter(ARTICULATION_SIZE), classifier: new GestureClassifier(), features: createHandFeatures() };
+  return { fingers: new Float32Array(ARTICULATION_SIZE), scratch: new Float32Array(ARTICULATION_SIZE), filter: new OneEuroFilter(ARTICULATION_SIZE), classifier: new GestureClassifier(), features: createHandFeatures() };
 }
 
 export type Vec3 = [number, number, number];
@@ -82,6 +85,8 @@ export interface HandDetectionDebug {
   /** MediaPipe's own handedness label (selfie convention) and its score. */
   label: 'left' | 'right';
   labelScore: number;
+  /** Why this detection does not drive the avatar (see hand-plausibility.ts), or 'acquiring' while a new hand proves itself. */
+  rejected?: HandRejection | 'acquiring';
 }
 
 /**
@@ -172,11 +177,18 @@ const LABEL_WEIGHT = 1.2;
 const TRACKED_LABEL_WEIGHT = 0.3;
 
 /**
- * MediaPipe's thresholds, the same in the worker and on the main thread.
- * Raising or lowering all three together (0.3 / 0.6) made no consistent
- * difference to dropouts on the test footage, so they stay where they were.
+ * MediaPipe's thresholds, the same in the worker and on the main thread, per
+ * light mode (see handConfidence). They were 0.4 for all three, which let a
+ * dim face or hair through as a hand; 0.3 / 0.6 made no consistent
+ * difference to dropouts of real hands on the test footage.
  */
-const HAND_DETECTOR_OPTIONS: HandDetectorOptions = { numHands: 2, minHandDetectionConfidence: 0.4, minHandPresenceConfidence: 0.4, minTrackingConfidence: 0.4 };
+function handDetectorOptions(lowLight: boolean, highLight: boolean): HandDetectorOptions {
+  return { numHands: 2, ...handConfidence(lowLight, highLight) };
+}
+/** How long the last face box decides whether a new hand sits on the face. */
+const FACE_REGION_MEMORY_MS = 500;
+/** A detection this close (eye widths) to where a shown hand is heading continues it. */
+const ESTABLISHED_DISTANCE = 2.5;
 
 /** A worker detection not answered in this long is given up on, so one lost message cannot stop hand tracking. */
 const HAND_WORKER_STALL_MS = 1000;
@@ -330,6 +342,14 @@ export class FaceTracker {
   private lastHandSeen: Record<HandPose['handedness'], number> = { left: -Infinity, right: -Infinity };
   private smoothedHands: Partial<Record<HandPose['handedness'], HandPose>> = {};
   private readonly handSides: Record<HandPose['handedness'], HandSideState> = { left: createHandSideState(), right: createHandSideState() };
+  private readonly handAcquisition: Record<HandPose['handedness'], HandAcquisition> = { left: new HandAcquisition(), right: new HandAcquisition() };
+  /** Average time between hand detections as they really come (a dim camera delivers fewer frames than the hand rate asks for), and the last one. */
+  private handDetectionGap = 0;
+  private lastHandDetection = -Infinity;
+  /** The face box of the last face frame (frame units) and when it was seen, to tell a hand from a face read as one. */
+  private faceRegion: FaceRegion = { minX: 0, minY: 0, maxX: 0, maxY: 0, scale: 0 };
+  private faceRegionTime = -Infinity;
+  private handFailureWarned = false;
   private readonly handTracks: Record<HandPose['handedness'], HandTrack> = { left: { x: 0, y: 0, vx: 0, vy: 0, time: -Infinity }, right: { x: 0, y: 0, vx: 0, vy: 0, time: -Infinity } };
   /** MediaPipe's handedness score per detection index, for the side assignment. */
   private readonly labelScores = [0, 0];
@@ -526,12 +546,14 @@ export class FaceTracker {
     this.lowLightMode = enabled;
     this.eyeOpenness.setLowLight(enabled);
     this.updateFaceConfidenceOptions();
+    this.updateHandConfidenceOptions();
     if (this.stream) this.calibrate();
   }
   setHighLightMode(enabled: boolean): void {
     if (this.highLightMode === enabled) return;
     this.highLightMode = enabled;
     this.updateFaceConfidenceOptions();
+    this.updateHandConfidenceOptions();
     if (this.stream) this.calibrate();
   }
   setFaceTrackingFps(fps: number): void { this.faceTrackingFps = Math.max(5, Math.min(240, fps)); }
@@ -597,7 +619,7 @@ export class FaceTracker {
     this.visionModule ??= await import('@mediapipe/tasks-vision');
     if (!this.visionFiles) this.visionFiles = await this.visionModule.FilesetResolver.forVisionTasks('/mediapipe/wasm');
     if (!this.handLandmarker) {
-      const options = { runningMode: 'VIDEO' as const, ...HAND_DETECTOR_OPTIONS };
+      const options = { runningMode: 'VIDEO' as const, ...this.handDetectorOptions() };
       try {
         this.handLandmarker = await this.visionModule.HandLandmarker.createFromOptions(this.visionFiles, { ...options, baseOptions: { modelAssetPath: '/mediapipe/hand_landmarker.task', delegate: this.delegate } });
         this.handDelegate = this.delegate;
@@ -669,7 +691,7 @@ export class FaceTracker {
       const absolute = (path: string) => new URL(path, document.baseURI).href;
       this.postToDetectionWorker({
         type: 'init', wasmPath: absolute('/mediapipe/wasm'), faceModelPath: absolute('/mediapipe/face_landmarker.task'), handModelPath: absolute('/mediapipe/hand_landmarker.task'),
-        delegate: this.delegate, faceOptions: this.faceConfidenceOptions(), handOptions: HAND_DETECTOR_OPTIONS
+        delegate: this.delegate, faceOptions: this.faceConfidenceOptions(), handOptions: this.handDetectorOptions()
       });
     });
     return this.detectionWorkerStarting;
@@ -819,7 +841,7 @@ export class FaceTracker {
         else this.handleHandWorkerReply(reply);
       };
       const absolute = (path: string) => new URL(path, document.baseURI).href;
-      this.postToHandWorker({ type: 'init', wasmPath: absolute('/mediapipe/wasm'), modelPath: absolute('/mediapipe/hand_landmarker.task'), delegate: this.delegate, options: HAND_DETECTOR_OPTIONS });
+      this.postToHandWorker({ type: 'init', wasmPath: absolute('/mediapipe/wasm'), modelPath: absolute('/mediapipe/hand_landmarker.task'), delegate: this.delegate, options: this.handDetectorOptions() });
     });
     return this.handWorkerStarting;
   }
@@ -1109,6 +1131,7 @@ export class FaceTracker {
     const eyeAxis = { x: eyeDelta.x / eyeDistance, y: eyeDelta.y / eyeDistance };
     this.faceScale = Math.hypot(eyeDelta.x, eyeDelta.y * this.frameAspect());
     this.faceCenter = eyeCenter;
+    this.rememberFaceRegion(points, timestamp);
     const faceDownAxis = { x: -eyeAxis.y, y: eyeAxis.x };
     const noseOffset = { x: nose.x - eyeCenter.x, y: nose.y - eyeCenter.y };
     const blend = (name: string): number => result.faceBlendshapes[0]?.categories.find((c) => c.categoryName === name)?.score ?? 0;
@@ -1137,8 +1160,10 @@ export class FaceTracker {
     measureEyeGeometry(points, 1, aspect, cuesLeft);
     cuesRight.blink = eyeBlend('eyeBlink', 'Right');
     cuesLeft.blink = eyeBlend('eyeBlink', 'Left');
-    // Each eye on its own: linking near-equal eyes cost accuracy on one-sided squints and smiles.
-    const [blinkRight, blinkLeft] = this.eyeOpenness.update(cuesRight, cuesLeft, timestamp, this.eyeClosure);
+    // Each eye on its own up to a small difference; more of one eye closing alone needs a clear
+    // wink, and a smile or a look to the side (which narrow one eye) is not one (combineEyes).
+    const expression = eyeExpressionLevel(blend, rawYawEstimate(noseOffset, eyeAxis, eyeDistance) - this.baseline.yaw);
+    const [blinkRight, blinkLeft] = this.eyeOpenness.update(cuesRight, cuesLeft, timestamp, this.eyeClosure, expression);
     const irisOffset = (iris: number, cornerA: number, cornerB: number, upper: number, lower: number): { x: number; y: number } => {
       if (!points[iris]) return { x: 0, y: 0 };
       const horizontal = Math.max(0.001, Math.abs(p(cornerB).x - p(cornerA).x));
@@ -1295,7 +1320,15 @@ export class FaceTracker {
     const start = performance.now();
     // The camera frame as it is: the face's low/high light filter (blur,
     // desaturation) is tuned for faces and only costs hands detail.
-    const result = landmarker.detectForVideo(this.video, timestamp);
+    let result: HandLandmarkerResult;
+    try {
+      result = landmarker.detectForVideo(this.video, timestamp);
+    } catch (error) {
+      // A failed hand detection skips its hands; the face of this frame still runs after it.
+      if (!this.handFailureWarned) console.warn('Hand detection failed.', error);
+      this.handFailureWarned = true;
+      return;
+    }
     this.debug.handMs = performance.now() - start;
     this.debug.frameHandMs = this.debug.handMs;
     this.processHands(result, timestamp);
@@ -1307,65 +1340,125 @@ export class FaceTracker {
     debug.handFrame++;
     debug.handLatencyMs = performance.now() - timestamp;
     this.handDetectionsInWindow++;
-    const detectedHands = handResult.landmarks.map<HandPose>((landmarks, index) => {
-      const wrist = landmarks[0];
-      const middle = landmarks[9];
+    const aspect = this.frameAspect();
+    // The face as last seen, unless it is gone (a real hand in front of it, or no face at all).
+    const face = timestamp - this.faceRegionTime <= FACE_REGION_MEMORY_MS ? this.faceRegion : undefined;
+    const candidates: { hand: HandPose; shape: HandShape; image: readonly NormalizedLandmark[]; score: number; debugIndex: number }[] = [];
+    const count = Math.min(2, handResult.landmarks.length);
+    for (let index = 0; index < count; index++) {
+      const landmarks = handResult.landmarks[index];
       const category = handResult.handedness[index]?.[0];
       const detected = category?.categoryName.toLowerCase() === 'left' ? 'left' : 'right';
-      // MediaPipe names hands for a mirrored (selfie) image; the camera frame is not
-      // mirrored. This is only a first guess: assignHandSides() has the last word.
-      const handedness = this.mirrorHandTracking ? detected === 'left' ? 'right' : 'left' : detected;
-      if (index < 2) {
-        this.labelScores[index] = category?.score ?? 0;
-        const entry = debug.hands[index] as HandDetectionDebug;
-        entry.image = landmarks;
-        entry.label = detected;
-        entry.labelScore = category?.score ?? 0;
-      }
-      // World landmarks are metric and hand-centred, so angles and directions
-      // taken from them do not depend on how far or how turned the hand is.
-      const world = handResult.worldLandmarks[index]?.length === 21 ? handResult.worldLandmarks[index] : landmarks;
-      const segment = (from: number, to: number): Vec3 => [world[to].x - world[from].x, world[to].y - world[from].y, world[to].z - world[from].z];
-      // Camera space (x right, y down, z away) to avatar body space. With the
-      // mirrored mapping the user's right in the image is the avatar's left.
-      const mirrorX = this.mirrorHandTracking ? 1 : -1;
-      const toBody = (vector: Vec3): Vec3 => normalize3([vector[0] * mirrorX, -vector[1], -vector[2]]);
-      // MediaPipe's wrist Z is relative to the wrist itself and is usually close to
-      // zero. Apparent palm size is a more useful and stable monocular depth cue.
-      const aspect = this.frameAspect();
-      const palmLength = Math.hypot(middle.x - wrist.x, (middle.y - wrist.y) * aspect);
-      const palmWidth = Math.hypot(landmarks[5].x - landmarks[17].x, (landmarks[5].y - landmarks[17].y) * aspect);
-      const apparentPalmSize = palmLength * 0.58 + palmWidth * 0.42;
-      // Compared with the face, a palm is about 1.4 eye-widths across at the
-      // same distance. Using that ratio makes "hands held towards the camera"
-      // work wherever the user sits; the absolute size is only a fallback.
-      const wristDepth = this.faceScale > 0
-        ? clamp((apparentPalmSize / this.faceScale / 1.4 - 1.15) / 0.85, -0.55, 1)
-        : clamp((apparentPalmSize - 0.095) / 0.115, -0.55, 1);
-      // Without a face yet, assume a typical webcam framing.
-      const faceUnit = this.faceScale > 0 ? this.faceScale : 0.09;
-      const faceX = (wrist.x - this.faceCenter.x) / faceUnit * (this.mirrorHandTracking ? 1 : -1);
-      const faceY = (wrist.y - this.faceCenter.y) * aspect / faceUnit;
-      return { handedness, userHand: handedness, wristX: wrist.x, wristY: wrist.y, wristDepth, faceX, faceY, direction: toBody(segment(0, 9)), across: toBody(segment(17, 5)), fingers: EMPTY_FINGERS, gesture: 'none', gestureConfidence: 0, landmarks: world };
-    });
-    if (detectedHands.length > 2) detectedHands.length = 2;
+      const score = category?.score ?? 0;
+      const entry = debug.hands[index] as HandDetectionDebug;
+      entry.image = landmarks;
+      entry.label = detected;
+      entry.labelScore = score;
+      entry.rejected = undefined;
+      const worldLandmarks = handResult.worldLandmarks[index];
+      const shape = measureHandShape(landmarks, aspect, worldLandmarks);
+      const hand = shape ? this.toHandPose(landmarks, worldLandmarks, detected, aspect) : undefined;
+      const established = hand ? this.continuesShownHand(hand, timestamp) : false;
+      const rejection = hand ? judgeHand(landmarks, shape, face, score, established, this.lowLightMode) : 'invalid';
+      if (rejection || !hand || !shape) { entry.rejected = rejection ?? 'invalid'; continue; }
+      candidates.push({ hand, shape, image: landmarks, score, debugIndex: index });
+    }
+    // The same hand found twice: keep the surer one.
+    if (candidates.length === 2 && sameHand(candidates[0].shape, candidates[0].image, candidates[1].shape, candidates[1].image, aspect)) {
+      const drop = candidates[0].score >= candidates[1].score ? 1 : 0;
+      (debug.hands[candidates[drop].debugIndex] as HandDetectionDebug).rejected = 'duplicate';
+      candidates.splice(drop, 1);
+    }
+    const detectedHands = candidates.map((candidate) => candidate.hand);
+    for (let index = 0; index < candidates.length; index++) this.labelScores[index] = candidates[index].score;
     this.assignHandSides(detectedHands, timestamp);
-    debug.handCount = detectedHands.length;
-    for (let index = 0; index < detectedHands.length; index++) {
+    debug.handCount = count;
+    const interval = 1000 / this.handTrackingFps;
+    const gap = timestamp - this.lastHandDetection;
+    this.lastHandDetection = timestamp;
+    if (gap > 0 && gap < 1000) this.handDetectionGap = this.handDetectionGap > 0 ? this.handDetectionGap + (gap - this.handDetectionGap) * 0.2 : gap;
+    // One missed detection while a hand is being acquired starts it over. Measured from the
+    // detections as they really come: a camera at 14 FPS in a dim room gives a 12 FPS hand
+    // rate a detection every other frame (~140 ms), past a gap taken from the asked rate alone,
+    // and a real hand was never acquired.
+    const maxGap = Math.max(interval * 1.6, interval + 40, this.handDetectionGap * 1.8);
+    const acquireMs = this.lowLightMode ? HAND_GATE.acquireMsDark : HAND_GATE.acquireMs;
+    const present = { left: false, right: false };
+    for (let index = 0; index < candidates.length; index++) {
       const hand = detectedHands[index];
-      (debug.hands[index] as HandDetectionDebug).side = hand.handedness;
-      this.lastHandSeen[hand.handedness] = timestamp;
+      const side = hand.handedness;
+      const entry = debug.hands[candidates[index].debugIndex] as HandDetectionDebug;
+      entry.side = side;
+      present[side] = true;
+      const shown = this.handAcquisition[side].seen(timestamp, maxGap, HAND_GATE.acquireCount, acquireMs);
+      if (!shown) entry.rejected = 'acquiring';
+      this.lastHandSeen[side] = timestamp;
       this.measureFingers(hand, timestamp);
       this.smoothHand(hand, timestamp);
+    }
+    for (const side of ['left', 'right'] as const) {
+      if (present[side]) continue;
+      const acquisition = this.handAcquisition[side];
+      if (acquisition.acquired) continue;
+      // A hand that never made it to the avatar leaves nothing behind.
+      acquisition.missed();
+      if (this.smoothedHands[side]) { delete this.smoothedHands[side]; this.resetHandSide(side); }
     }
     this.refreshVisibleHands(performance.now(), true);
   }
 
+  /** One detection as a HandPose (side still MediaPipe's guess; assignHandSides() has the last word); undefined when not finite. */
+  private toHandPose(landmarks: readonly NormalizedLandmark[], worldLandmarks: readonly Landmark[] | undefined, detected: 'left' | 'right', aspect: number): HandPose | undefined {
+    const wrist = landmarks[0];
+    const middle = landmarks[9];
+    // MediaPipe names hands for a mirrored (selfie) image; the camera frame is not mirrored.
+    const handedness = this.mirrorHandTracking ? detected === 'left' ? 'right' : 'left' : detected;
+    // World landmarks are metric and hand-centred, so angles and directions
+    // taken from them do not depend on how far or how turned the hand is.
+    const world = worldLandmarks?.length === 21 ? worldLandmarks : landmarks;
+    const segment = (from: number, to: number): Vec3 => [world[to].x - world[from].x, world[to].y - world[from].y, world[to].z - world[from].z];
+    // Camera space (x right, y down, z away) to avatar body space. With the
+    // mirrored mapping the user's right in the image is the avatar's left.
+    const mirrorX = this.mirrorHandTracking ? 1 : -1;
+    const toBody = (vector: Vec3): Vec3 => normalize3([vector[0] * mirrorX, -vector[1], -vector[2]]);
+    // MediaPipe's wrist Z is relative to the wrist itself and is usually close to
+    // zero. Apparent palm size is a more useful and stable monocular depth cue.
+    const palmLength = Math.hypot(middle.x - wrist.x, (middle.y - wrist.y) * aspect);
+    const palmWidth = Math.hypot(landmarks[5].x - landmarks[17].x, (landmarks[5].y - landmarks[17].y) * aspect);
+    const apparentPalmSize = palmLength * 0.58 + palmWidth * 0.42;
+    // Compared with the face, a palm is about 1.4 eye-widths across at the
+    // same distance. Using that ratio makes "hands held towards the camera"
+    // work wherever the user sits; the absolute size is only a fallback.
+    const wristDepth = this.faceScale > 0
+      ? clamp((apparentPalmSize / this.faceScale / 1.4 - 1.15) / 0.85, -0.55, 1)
+      : clamp((apparentPalmSize - 0.095) / 0.115, -0.55, 1);
+    // Without a face yet, assume a typical webcam framing.
+    const faceUnit = this.faceScale > 0 ? this.faceScale : 0.09;
+    const faceX = (wrist.x - this.faceCenter.x) / faceUnit * (this.mirrorHandTracking ? 1 : -1);
+    const faceY = (wrist.y - this.faceCenter.y) * aspect / faceUnit;
+    const pose: HandPose = { handedness, userHand: handedness, wristX: wrist.x, wristY: wrist.y, wristDepth, faceX, faceY, direction: toBody(segment(0, 9)), across: toBody(segment(17, 5)), fingers: EMPTY_FINGERS, gesture: 'none', gestureConfidence: 0, landmarks: world };
+    return finitePose(pose) ? pose : undefined;
+  }
+
+  /** Whether a detection is where a hand already on the avatar was a moment ago. */
+  private continuesShownHand(hand: HandPose, timestamp: number): boolean {
+    for (const side of ['left', 'right'] as const) {
+      if (!this.handAcquisition[side].acquired) continue;
+      const track = this.handTracks[side];
+      const age = timestamp - track.time;
+      if (age > TRACK_MEMORY_MS) continue;
+      const ahead = Math.min(age, 160) / 1000;
+      if (Math.hypot(hand.faceX - (track.x + track.vx * ahead), hand.faceY - (track.y + track.vy * ahead)) < ESTABLISHED_DISTANCE) return true;
+    }
+    return false;
+  }
+
   /**
-   * The hands getHands() reports. Each side is held on its own for a moment
-   * after its hand was last seen, so one hand dropping out for a detection or
-   * two does not take the other one with it or make the arm flicker; the
-   * avatar eases the arm down after that.
+   * The hands getHands() reports: only sides whose hand has been acquired
+   * (see HandAcquisition). Each side is held on its own for a moment after
+   * its hand was last seen, so one hand dropping out for a detection or two
+   * does not take the other one with it or make the arm flicker; the avatar
+   * eases the arm down after that.
    */
   private refreshVisibleHands(now: number, changed = false): void {
     const holdDuration = this.lowLightMode ? 600 : 400;
@@ -1379,7 +1472,7 @@ export class FaceTracker {
     const visible: HandPose[] = [];
     for (const side of ['left', 'right'] as const) {
       const hand = this.smoothedHands[side];
-      if (hand) visible.push(hand);
+      if (hand && this.handAcquisition[side].acquired) visible.push(hand);
     }
     this.hands = visible;
   }
@@ -1466,7 +1559,9 @@ export class FaceTracker {
   private measureFingers(hand: HandPose, timestamp: number): void {
     const state = this.handSides[hand.handedness];
     const landmarks = hand.landmarks;
-    if (landmarks && measureHand(landmarks, this.mirrorHandTracking ? 1 : -1, hand.handedness, state.fingers, state.features)) {
+    if (landmarks && measureHand(landmarks, this.mirrorHandTracking ? 1 : -1, hand.handedness, state.scratch, state.features) && state.scratch.every(Number.isFinite)) {
+      // Measured into scratch first: a non-finite angle would stick in the filter for good.
+      state.fingers.set(state.scratch);
       clampArticulation(state.fingers);
       // One Euro: still fingers are held steady, quick ones follow with
       // little lag. Low light makes landmarks noisier, so smooth a bit more.
@@ -1536,7 +1631,25 @@ export class FaceTracker {
     }
   }
 
+  /** The face mesh's bounding box, for judging new hands (see judgeHand). */
+  private rememberFaceRegion(points: readonly NormalizedLandmark[], timestamp: number): void {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let index = 0; index < points.length; index++) {
+      const { x, y } = points[index];
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    if (!Number.isFinite(minX + minY + maxX + maxY) || !(this.faceScale > 0)) return;
+    const region = this.faceRegion;
+    region.minX = minX; region.minY = minY; region.maxX = maxX; region.maxY = maxY;
+    region.scale = this.faceScale;
+    this.faceRegionTime = timestamp;
+  }
+
   private resetHandSide(side: HandPose['handedness']): void {
+    this.handAcquisition[side].reset();
     const state = this.handSides[side];
     state.filter.reset();
     state.classifier.reset();
@@ -1575,6 +1688,16 @@ export class FaceTracker {
     return { minFaceDetectionConfidence: 0.45, minFacePresenceConfidence: 0.5, minTrackingConfidence: 0.58 };
   }
 
+  private handDetectorOptions(): HandDetectorOptions { return handDetectorOptions(this.lowLightMode, this.highLightMode); }
+
+  /** Sends the light mode's hand thresholds wherever hands are detected. */
+  private updateHandConfidenceOptions(): void {
+    const options = this.handDetectorOptions();
+    if (this.detectionWorkerState === 'ready') this.postToDetectionWorker({ type: 'handOptions', options });
+    if (this.handWorkerState === 'ready') this.postToHandWorker({ type: 'options', options });
+    void this.handLandmarker?.setOptions(options).catch((error) => console.warn('Could not update hand confidence options.', error));
+  }
+
   private updateFaceConfidenceOptions(): void {
     if (this.detectionWorkerState === 'ready') this.postToDetectionWorker({ type: 'faceOptions', options: this.faceConfidenceOptions() });
     const landmarker = this.landmarker;
@@ -1607,8 +1730,10 @@ export class FaceTracker {
 
   private smoothTracking(input: TrackingData, timestamp: number): TrackingData {
     if (!Number.isFinite(this.lastFilterTimestamp) || timestamp - this.lastFilterTimestamp > 500) {
-      this.filteredTracking = { ...input };
-      this.previousTracking = { ...input };
+      const start = { ...input };
+      for (const key of TRACKING_KEYS) if (!Number.isFinite(start[key])) start[key] = neutralTracking[key];
+      this.filteredTracking = start;
+      this.previousTracking = { ...start };
       this.trackingVelocity = { ...neutralTracking };
       this.lastFilterTimestamp = timestamp;
       return this.remember({ ...this.filteredTracking }, timestamp);
@@ -1626,6 +1751,8 @@ export class FaceTracker {
       }
     }
     for (const key of Object.keys(source) as (keyof TrackingData)[]) {
+      // A non-finite reading would stay in the filter (and the avatar) for good: hold the last value.
+      if (!Number.isFinite(source[key])) source[key] = this.filteredTracking[key];
       const maximumStep = trackingStepLimit(key, delta, this.lowLightMode, this.highLightMode);
       const target = this.filteredTracking[key] + clamp(source[key] - this.filteredTracking[key], -maximumStep, maximumStep);
       const derivative = (target - this.previousTracking[key]) / delta;
@@ -1660,6 +1787,11 @@ export class FaceTracker {
 }
 
 function distance(a: Point, b: Point): number { return Math.hypot(a.x - b.x, a.y - b.y); }
+/** Whether every number of a hand pose is finite: one NaN would stick in the filters and the avatar's arm for good. */
+function finitePose(pose: HandPose): boolean {
+  return Number.isFinite(pose.wristX + pose.wristY + pose.wristDepth + pose.faceX + pose.faceY)
+    && Number.isFinite(pose.direction[0] + pose.direction[1] + pose.direction[2] + pose.across[0] + pose.across[1] + pose.across[2]);
+}
 const EMPTY_FINGERS: HandArticulation = new Float32Array(ARTICULATION_SIZE);
 const MOTION_SCRATCH = { face: new Float32Array(2), wrist: new Float32Array(2), depth: new Float32Array(1), orientation: new Float32Array(6) };
 /**

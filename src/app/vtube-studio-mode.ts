@@ -4,6 +4,7 @@ import type { AppSettings } from './settings';
 import { isValidPhoneCameraPort, PHONE_CAMERA_MAX_PORT, PHONE_CAMERA_MIN_PORT } from './app-settings';
 import { drawCharacter } from './vtube-studio-character';
 import type { VTubeStudioLink, VTubeStudioModel, VTubeStudioState } from './vtube-studio';
+import { watchSelects } from './custom-select';
 
 /**
  * The VTube Studio mode (home → Live2D): no avatar of ours, so instead of the
@@ -140,6 +141,8 @@ export function initVTubeStudioMode(root: HTMLElement, deps: VTubeStudioModeDeps
       </div>
     </div>`;
   root.append(screen);
+  // The same styled drop-downs as Settings and the editor (models and cameras are filled later).
+  watchSelects(screen);
   const $ = <T extends Element = HTMLElement>(selector: string) => screen.querySelector<T>(selector)!;
   const stateText = $('.vts-state');
   const retry = $<HTMLButtonElement>('.vts-retry');

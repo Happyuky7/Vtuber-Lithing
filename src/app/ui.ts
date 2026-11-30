@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import type { Expression } from './avatar-controller';
 import type { AvatarExpressionInfo } from './vrm-loader';
 import type { AvatarProfile } from './profiles';
@@ -5,7 +6,7 @@ import type { AvatarSourceKind } from './avatar-source';
 import type { HandTrackingQuality } from './face-tracker';
 import { defaultSettings, isHandTrackingQuality, performancePatch, type AppSettings, type AvatarTransform, type BackgroundMode, type GestureBinding, type Locale, type PerformancePreset, type Quality, type VirtualCameraResolution } from './settings';
 import { localeOptions, translationInfo, translator, type Translate, type TranslationKey } from '../locales';
-import { isValidPhoneCameraPort, PHONE_CAMERA_MAX_PORT, PHONE_CAMERA_MIN_PORT, type ApplicationSettings, type PhoneCameraQuality } from './app-settings';
+import { isValidPhoneCameraPort, PHONE_CAMERA_MAX_PORT, PHONE_CAMERA_MIN_PORT, phoneCameraQualities, type ApplicationSettings, type PhoneCameraQuality } from './app-settings';
 import type { ExtensionManifest } from './extensions';
 import type { ExtensionUpdate } from './extension-updates';
 import { compareVersions } from './update-checker';
@@ -23,6 +24,11 @@ import { gestureIcon } from './gesture-icons';
 import { cameraModeKey, cameraModeLabel, sameCameraMode, type CameraModeSetting } from './camera-mode';
 import { createGesturePicker, gestureLabel, gestureTriggerHtml } from './gesture-picker';
 import type { GazeStep } from './gaze';
+import type { VrchatAvatar, VrchatOscState } from './vrchat-osc';
+import { watchSelects } from './custom-select';
+import { applyAccessibility, interfaceScales, scrollBehavior, textScales, type InterfaceScale, type ReduceMotion, type TextScale } from './accessibility';
+import { iconPaths } from './icons';
+import { aboutPaneHtml, showThirdPartyNotices } from './about';
 
 /** The pupil calibration's button label and status hint per step. */
 const GAZE_STEP_LABELS: Record<GazeStep, [TranslationKey, TranslationKey]> = {
@@ -152,12 +158,16 @@ export interface Ui {
   /** The eye calibration button and its status line: what to do now (with seconds left), or idle. */
   setEyeCalibrationState(step: 'open' | 'closed' | undefined, seconds: number, calibrated: boolean): void;
   setGazeCalibrationState(step: GazeStep | undefined, seconds: number, calibrated: boolean): void;
+  /** A calibration profile was applied: the controls it covers show its values. */
+  syncCalibrationControls(next: AppSettings): void;
   setHardwareDevices(devices: HardwareDevice[]): void;
   setAppPaths(paths: AppPaths): void;
   /** Live state of the phone link server for Settings → Phone camera. */
   setPhoneServerStatus(status: PhoneServerStatus): void;
   /** Whether this build has the native tracker (Settings → Tracking engine); without it only the web one is offered. */
   setNativeTrackingAvailable(available: boolean): void;
+  /** Stream → VRChat (OSC): sending, waiting for a face, off, or the error the sender gave. */
+  setVrchatOscStatus(state: VrchatOscState, error: string, avatar?: VrchatAvatar): void;
   /** Which module the primary create action should use. */
   selectedAvatarKind(): AvatarSourceKind;
   openSettings(): void;
@@ -171,6 +181,7 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
   let settings = initialSettings;
   let applicationSettings = initialApplicationSettings;
   document.documentElement.dataset.theme = applicationSettings.accentTheme;
+  applyAccessibility(applicationSettings);
   // Picks the right CJK glyph variants and hyphenation for the interface language.
   document.documentElement.lang = applicationSettings.locale;
   const t = translator(applicationSettings.locale);
@@ -199,56 +210,121 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
     </section>
     <section id="settings-modal" class="settings-modal hidden"><div class="settings-dialog">
       <header><div><h1>${t('settings')}</h1><p>${t('globalBrandPreferences')}</p></div><button id="close-settings" aria-label="${t('close')}" title="${t('close')}">×</button></header>
-      <div class="settings-columns"><div>
+      <nav class="settings-nav" role="tablist" aria-orientation="vertical" aria-label="${t('settingsCategories')}">${settingsNav(t)}</nav>
+      <div class="settings-columns">
+      <div class="settings-pane" ${settingsPaneAttributes('general', t('settingsCatGeneral'))}>
         <h2>${t('application')}</h2>
-        <label>${t('language')} <select id="app-language">${localeOptions()}</select></label>
-        <label>${t('accentTheme')} <select id="accent-theme"><option value="cyan">${t('themeCyan')}</option><option value="purple">${t('themePurple')}</option><option value="red">${t('themeRed')}</option><option value="green">${t('themeGreen')}</option><option value="orange">${t('themeOrange')}</option><option value="blue">${t('themeBlue')}</option></select></label>
-        <label class="check"><input id="app-auto-save" type="checkbox" ${applicationSettings.autoSave ? 'checked' : ''} /> ${t('autoSave')}</label>
-        <label class="check"><input id="app-previews" type="checkbox" ${applicationSettings.profilePreviewsEnabled ? 'checked' : ''} /> ${t('generatePreviews')}</label>
-        <label class="check"><input id="app-confirm-delete" type="checkbox" ${applicationSettings.confirmProfileDelete ? 'checked' : ''} /> ${t('confirmDelete')}</label>
-        <label class="check"><input id="app-extensions" type="checkbox" ${applicationSettings.enableExtensions ? 'checked' : ''} /> ${t('enableExtensions')}</label>
-        <label class="check"><input id="app-check-updates" type="checkbox" ${applicationSettings.checkForUpdates ? 'checked' : ''} /> ${t('checkUpdatesAutomatically')}</label>
-        <div class="update-row"><button id="check-updates" class="secondary">${t('checkUpdatesNow')}</button><small id="update-status">${APP_VERSION_LABEL}</small></div>
-        <button id="show-tutorial" class="secondary">${t('showTutorial')}</button>
-        <h2>${t('privacySettings')}</h2>
-        <label class="check"><input id="app-debug-tools" type="checkbox" ${applicationSettings.showDebugTools ? 'checked' : ''} /> ${t('showDebugTools')}</label>
-        <p class="hint">${t('showDebugToolsHint')}</p>
-        <label class="check"><input id="app-camera-warning" type="checkbox" ${applicationSettings.warnBeforeCameraImage ? 'checked' : ''} /> ${t('warnCameraImage')}</label>
-        <p class="hint">${t('warnCameraImageHint')}</p>
-        ${isMobileDevice() ? '' : `<label class="check"><input id="app-hardware-survey" type="checkbox" disabled ${applicationSettings.hardwareSurvey === 'yes' ? 'checked' : ''} /> ${t('hardwareSurveyShare')}</label>
-        <p id="hardware-survey-hint" class="hint">${t('hardwareSurveyUnavailable')}</p>
-        <div class="hardware-survey-actions"><button id="hardware-survey-preview" type="button" class="secondary">${t('hardwareSurveySeeData')}</button><a href="${HARDWARE_SURVEY_POLICY_URL}" target="_blank">${t('hardwareSurveyPolicy')}</a></div>`}
-        <h2>${t('controlsHardware')}</h2>
-        <button class="hotkey-capture" data-bind-app="resetHotkey"><span>${t('resetAvatar')}</span><kbd>${escapeHtml(applicationSettings.resetHotkey)}</kbd></button>
-        <button class="hotkey-capture" data-bind-app="streamHotkey"><span>${t('streamMode')}</span><kbd>${escapeHtml(applicationSettings.streamHotkey)}</kbd></button>
-        <button class="hotkey-capture" data-bind-app="toggleUiHotkey"><span>${t('toggleInterface')}</span><kbd>${escapeHtml(applicationSettings.toggleUiHotkey)}</kbd></button>
-        <button class="hotkey-capture" data-bind-app="centerHotkey"><span>${t('centerFace')}</span><kbd>${escapeHtml(applicationSettings.centerHotkey)}</kbd></button>
-        <button class="hotkey-capture" data-bind-app="calibrateHotkey"><span>${t('calibrateShort')}</span><kbd>${escapeHtml(applicationSettings.calibrateHotkey)}</kbd></button>
-        <label>${t('trackingProcessor')} <select id="tracking-device"><option value="">${t('automaticGpu')}</option></select></label>
-        <label>${t('renderAdapter')} <select id="graphics-adapter"><option value="">${t('automaticGpu')}</option></select></label>
-        <label>${t('windowSize')} <select id="stream-resolution"><option value="640x360">640 × 360</option><option value="854x480">854 × 480</option><option value="960x540">960 × 540</option><option value="1024x576">1024 × 576</option><option value="1280x720">1280 × 720</option><option value="1600x900">1600 × 900</option><option value="1920x1080">1920 × 1080</option><option value="window">${t('currentWindow')}</option></select></label>
-        <p class="hint">${t('windowSizeHint')}</p>
+        <div class="settings-card">
+          <label>${t('language')} <select id="app-language">${localeOptions()}</select></label>
+          <label>${t('accentTheme')} <select id="accent-theme"><option value="cyan" data-swatch="#0891b2">${t('themeCyan')}</option><option value="purple" data-swatch="#7159e8">${t('themePurple')}</option><option value="red" data-swatch="#c94255">${t('themeRed')}</option><option value="green" data-swatch="#2f9b67">${t('themeGreen')}</option><option value="orange" data-swatch="#d36f2d">${t('themeOrange')}</option><option value="blue" data-swatch="#397bd9">${t('themeBlue')}</option></select></label>
+        </div>
+        <div class="settings-card">
+          <label class="check"><input id="app-auto-save" type="checkbox" ${applicationSettings.autoSave ? 'checked' : ''} /> ${t('autoSave')}</label>
+          <label class="check"><input id="app-previews" type="checkbox" ${applicationSettings.profilePreviewsEnabled ? 'checked' : ''} /> ${t('generatePreviews')}</label>
+          <label class="check"><input id="app-confirm-delete" type="checkbox" ${applicationSettings.confirmProfileDelete ? 'checked' : ''} /> ${t('confirmDelete')}</label>
+        </div>
+        <div class="settings-card"><button id="show-tutorial" class="secondary">${t('showTutorial')}</button></div>
+      </div>
+      <div class="settings-pane" ${settingsPaneAttributes('accessibility', t('settingsCatAccessibility'))}>
+        <h2>${t('a11yHeadingMotion')}</h2>
+        <div class="settings-card">
+          <label>${t('a11yReduceMotion')} <select id="app-reduce-motion"><option value="auto">${t('a11yAuto')}</option><option value="on">${t('a11yOn')}</option><option value="off">${t('a11yOff')}</option></select></label>
+          <p class="hint">${t('a11yReduceMotionHint')}</p>
+        </div>
+        <h2>${t('a11yHeadingDisplay')}</h2>
+        <div class="settings-card">
+          <label class="m-pc-only">${t('a11yInterfaceSize')} <select id="app-interface-scale">${interfaceScales.map((scale) => `<option value="${scale}">${scale} %</option>`).join('')}</select></label>
+          <p class="hint m-pc-only">${t('a11yInterfaceSizeHint')}</p>
+          <label>${t('a11yTextSize')} <select id="app-text-scale">${textScales.filter((scale) => scale !== 'system' || isMobileDevice()).map((scale) => `<option value="${scale}">${scale === 'system' ? t('a11yTextSizeSystem') : `${scale} %`}</option>`).join('')}</select></label>
+          <p class="hint">${t('a11yTextSizeHint')}</p>
+          <label class="check"><input id="app-high-contrast" type="checkbox" ${applicationSettings.highContrast ? 'checked' : ''} /> ${t('a11yHighContrast')}</label>
+          <p class="hint">${t('a11yHighContrastHint')}</p>
+          <label class="check"><input id="app-focus-always" type="checkbox" ${applicationSettings.alwaysShowFocus ? 'checked' : ''} /> ${t('a11yFocusAlways')}</label>
+          <p class="hint">${t('a11yFocusAlwaysHint')}</p>
+          <label class="check"><input id="app-underline-links" type="checkbox" ${applicationSettings.underlineLinks ? 'checked' : ''} /> ${t('a11yUnderlineLinks')}</label>
+        </div>
+        ${isMobileDevice() ? `<h2>${t('a11yHeadingTouch')}</h2>
+        <div class="settings-card">
+          <label class="check"><input id="app-haptics" type="checkbox" ${applicationSettings.haptics ? 'checked' : ''} /> ${t('a11yHaptics')}</label>
+          <p class="hint">${t('a11yHapticsHint')}</p>
+        </div>` : ''}
+      </div>
+      <div class="settings-pane" ${settingsPaneAttributes('updates', t('settingsCatUpdates'))}>
+        <h2 class="settings-pane-dup">${t('settingsCatUpdates')}</h2>
+        <div class="settings-card">
+          <label class="check"><input id="app-check-updates" type="checkbox" ${applicationSettings.checkForUpdates ? 'checked' : ''} /> ${t('checkUpdatesAutomatically')}</label>
+          <label>${t('updateChannel')} <select id="app-update-channel"><option value="stable" ${applicationSettings.updateChannel === 'beta' ? '' : 'selected'}>${t('updateChannelStable')}</option><option value="beta" ${applicationSettings.updateChannel === 'beta' ? 'selected' : ''}>${t('updateChannelBeta')}</option></select></label>
+          <p class="hint">${t('updateChannelHint')}</p>
+          <div class="update-row"><button id="check-updates" class="secondary">${t('checkUpdatesNow')}</button><small id="update-status">${APP_VERSION_LABEL}</small></div>
+        </div>
+      </div>
+      <div class="settings-pane" ${settingsPaneAttributes('privacy', t('privacySettings'))}>
+        <h2 class="settings-pane-dup">${t('privacySettings')}</h2>
+        <div class="settings-card">
+          <label class="check"><input id="app-debug-tools" type="checkbox" ${applicationSettings.showDebugTools ? 'checked' : ''} /> ${t('showDebugTools')}</label>
+          <p class="hint">${t('showDebugToolsHint')}</p>
+          <label class="check"><input id="app-camera-warning" type="checkbox" ${applicationSettings.warnBeforeCameraImage ? 'checked' : ''} /> ${t('warnCameraImage')}</label>
+          <p class="hint">${t('warnCameraImageHint')}</p>
+        </div>
+        ${isMobileDevice() ? '' : `<div class="settings-card">
+          <label class="check"><input id="app-hardware-survey" type="checkbox" disabled ${applicationSettings.hardwareSurvey === 'yes' ? 'checked' : ''} /> ${t('hardwareSurveyShare')}</label>
+          <p id="hardware-survey-hint" class="hint">${t('hardwareSurveyUnavailable')}</p>
+          <div class="hardware-survey-actions"><button id="hardware-survey-preview" type="button" class="secondary">${t('hardwareSurveySeeData')}</button><a href="${HARDWARE_SURVEY_POLICY_URL}" target="_blank">${t('hardwareSurveyPolicy')}</a></div>
+        </div>`}
+      </div>
+      <div class="settings-pane" ${settingsPaneAttributes('controls', t('controlsHardware'))}>
+        <h2 class="settings-pane-dup">${t('controlsHardware')}</h2>
+        <h3>${t('settingsHotkeys')}</h3>
+        <div class="settings-card">
+          <button class="hotkey-capture" data-bind-app="resetHotkey"><span>${t('resetAvatar')}</span><kbd>${escapeHtml(applicationSettings.resetHotkey)}</kbd></button>
+          <button class="hotkey-capture" data-bind-app="streamHotkey"><span>${t('streamMode')}</span><kbd>${escapeHtml(applicationSettings.streamHotkey)}</kbd></button>
+          <button class="hotkey-capture" data-bind-app="toggleUiHotkey"><span>${t('toggleInterface')}</span><kbd>${escapeHtml(applicationSettings.toggleUiHotkey)}</kbd></button>
+          <button class="hotkey-capture" data-bind-app="centerHotkey"><span>${t('centerFace')}</span><kbd>${escapeHtml(applicationSettings.centerHotkey)}</kbd></button>
+          <button class="hotkey-capture" data-bind-app="calibrateHotkey"><span>${t('calibrateShort')}</span><kbd>${escapeHtml(applicationSettings.calibrateHotkey)}</kbd></button>
+          <button class="hotkey-capture" data-bind-app="calibrationProfileHotkey" title="${t('calibrationProfileHotkeyHint')}"><span>${t('calibrationProfileNext')}</span><kbd>${escapeHtml(applicationSettings.calibrationProfileHotkey || t('unassignedKey'))}</kbd></button>
+        </div>
+        <h3>${t('settingsHardware')}</h3>
+        <div class="settings-card">
+          <label>${t('trackingProcessor')} <select id="tracking-device"><option value="">${t('automaticGpu')}</option></select></label>
+          <label>${t('renderAdapter')} <select id="graphics-adapter"><option value="">${t('automaticGpu')}</option></select></label>
+          <label>${t('windowSize')} <select id="stream-resolution"><option value="640x360">640 × 360</option><option value="854x480">854 × 480</option><option value="960x540">960 × 540</option><option value="1024x576">1024 × 576</option><option value="1280x720">1280 × 720</option><option value="1600x900">1600 × 900</option><option value="1920x1080">1920 × 1080</option><option value="window">${t('currentWindow')}</option></select></label>
+          <p class="hint">${t('windowSizeHint')}</p>
+        </div>
         <p class="hint">${t('restartGraphics')}</p>
-        ${isMobileDevice() ? '' : phoneCameraSettings(applicationSettings, t)}
-      </div><div>
-        <h2>${t('officialModules')}</h2><p class="hint">${t('officialBrandModulesInfo')}</p>
+      </div>
+      ${isMobileDevice() ? '' : `<div class="settings-pane" ${settingsPaneAttributes('phone', t('phoneSettingsTitle'))}>${phoneCameraSettings(applicationSettings, t)}
+      </div>`}
+      <div class="settings-pane" ${settingsPaneAttributes('modules', t('officialModules'))}>
+        <h2 class="settings-pane-dup">${t('officialModules')}</h2>
+        <div class="settings-card">
+          <label class="check"><input id="app-extensions" type="checkbox" ${applicationSettings.enableExtensions ? 'checked' : ''} /> ${t('enableExtensions')}</label>
+        </div>
+        <p class="hint">${t('officialBrandModulesInfo')}</p>
         <div id="module-list" class="extension-list"></div>
-        <h2>${t('plugins')}</h2><p class="hint">${t('pluginsInfo')}</p><p class="plugin-warning">${t('pluginSafetyWarning')}</p>
+      </div>
+      <div class="settings-pane" ${settingsPaneAttributes('plugins', t('plugins'))}>
+        <h2 class="settings-pane-dup">${t('plugins')}</h2><p class="hint">${t('pluginsInfo')}</p><p class="plugin-warning">${t('pluginSafetyWarning')}</p>
         <button id="install-extension" class="secondary">${t('installExtension')}</button>
         <p id="settings-error" class="status"></p><div id="plugin-list" class="extension-list"></div>
-        <section class="storage-paths"><h2>${t('storageLocations')}</h2><p class="hint">${t('storageLocationsInfo')}</p><dl><div><dt>${t('installationDirectory')}</dt><dd><code id="installation-directory">${t('loading')}</code></dd></div><div><dt>${t('dataDirectory')}</dt><dd><code id="data-directory">${t('loading')}</code><span class="storage-actions" data-storage="data" hidden><button type="button" class="secondary" data-storage-change>${t('storageChange')}</button><button type="button" class="secondary" data-storage-reset hidden>${t('storageReset')}</button></span></dd></div><div><dt>${t('pluginsDirectory')}</dt><dd><code id="plugins-directory">${t('loading')}</code><span class="storage-actions" data-storage="extensions" hidden><button type="button" class="secondary" data-storage-change>${t('storageChange')}</button><button type="button" class="secondary" data-storage-reset hidden>${t('storageReset')}</button></span></dd></div></dl><p id="storage-error" class="hint error" hidden></p></section>
+      </div>
+      <div class="settings-pane" ${settingsPaneAttributes('storage', t('settingsCatStorage'))}>
+        <section class="storage-paths"><h2>${t('storageLocations')}</h2><p class="hint">${t('storageLocationsInfo')}</p><dl class="settings-card"><div><dt>${t('installationDirectory')}</dt><dd><code id="installation-directory">${t('loading')}</code><span class="storage-actions storage-open"><button type="button" class="secondary icon-button" data-open-folder="installation" title="${t('storageOpen')}" aria-label="${t('storageOpen')}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4.2l2 2h8.8A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg></button></span></dd></div><div><dt>${t('dataDirectory')}</dt><dd><code id="data-directory">${t('loading')}</code><span class="storage-actions storage-open"><button type="button" class="secondary icon-button" data-open-folder="data" title="${t('storageOpen')}" aria-label="${t('storageOpen')}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4.2l2 2h8.8A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg></button></span><span class="storage-actions" data-storage="data" hidden><button type="button" class="secondary" data-storage-change>${t('storageChange')}</button><button type="button" class="secondary" data-storage-reset hidden>${t('storageReset')}</button></span></dd></div><div><dt>${t('pluginsDirectory')}</dt><dd><code id="plugins-directory">${t('loading')}</code><span class="storage-actions storage-open"><button type="button" class="secondary icon-button" data-open-folder="extensions" title="${t('storageOpen')}" aria-label="${t('storageOpen')}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4.2l2 2h8.8A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg></button></span><span class="storage-actions" data-storage="extensions" hidden><button type="button" class="secondary" data-storage-change>${t('storageChange')}</button><button type="button" class="secondary" data-storage-reset hidden>${t('storageReset')}</button></span></dd></div></dl><p id="storage-error" class="hint error" hidden></p></section>
         <section id="file-library" class="storage-paths file-library" hidden></section>
-        <section id="credits-section" class="credits"><h2>${t('credits')}</h2><div class="credit-group"><strong>${t('author')}</strong><span><a href="https://github.com/Happyuky7" target="_blank">Happyuky7</a></span></div><div class="credit-group"><strong>${t('translationCredits')} · ${escapeHtml(localeInfo.language)}</strong><span>${localeInfo.translators.map((translator) => `<a href="${escapeHtml(translator.url)}" target="_blank">${escapeHtml(translator.name)}</a>`).join('')}</span></div><nav><a href="https://github.com/Happyuky7/Vtuber-Lithing" target="_blank">${t('sourceCode')}</a><a href="https://github.com/Happyuky7/Vtuber-Lithing#readme" target="_blank">${t('documentation')}</a></nav></section>
-      </div></div>
+      </div>
+      <div class="settings-pane" ${settingsPaneAttributes('about', t('settingsCatAbout'))}>
+        ${aboutPaneHtml(t, localeInfo)}
+      </div>
+      </div>
     </div></section>
-    <section id="tutorial-modal" class="tutorial-modal ${applicationSettings.tutorialCompleted ? 'hidden' : ''}"><div class="tutorial-dialog">
+    <section id="tutorial-modal" class="tutorial-modal ${applicationSettings.tutorialCompleted ? 'hidden' : ''}"><div class="tutorial-dialog" role="dialog" aria-modal="true" aria-labelledby="tutorial-step-label">
+      <header class="tutorial-head"><span id="tutorial-step-label" class="tutorial-step-label" aria-live="polite"></span><button type="button" id="tutorial-skip" class="tutorial-skip">${t('tutorialSkip')}</button></header>
       <div class="tutorial-progress"><span class="active"></span>${'<span></span>'.repeat(5)}</div>
-      <article class="tutorial-step active"><span class="tutorial-index">1 / 6</span><h1>${t('tutorialBrandWelcome')}</h1><p>${t('tutorialWelcomeText')}</p><label class="tutorial-language">${t('tutorialChooseLanguage')}<select id="tutorial-language">${localeOptions()}</select></label></article>
-      <article class="tutorial-step"><span class="tutorial-index">2 / 6</span><h1>${t('tutorialFormats')}</h1><p>${t('tutorialFormatsText')}</p><div class="tutorial-format-grid"><div><span class="format-visual format-3d"><i></i></span><strong>3D · VRM</strong><small>${t('available')}</small></div><div><span class="format-visual format-live2d"><i></i></span><strong>Live2D</strong><small>${t(isMobileDevice() ? 'pcOnly' : 'vtsKind')}</small></div><div><span class="format-visual format-png"><i></i></span><strong>PNGTuber</strong><small>${t('available')}</small></div></div></article>
-      <article class="tutorial-step"><span class="tutorial-index">3 / 6</span><h1>${t('tutorialAvatar')}</h1><p>${t('tutorialAvatarText')}</p><div class="tutorial-example scene-example"><span class="example-avatar"></span><span class="example-axis x"></span><span class="example-axis y"></span><span class="example-axis z"></span></div></article>
-      <article class="tutorial-step"><span class="tutorial-index">4 / 6</span><h1>${t('tutorialTracking')}</h1><p>${t('tutorialTrackingText')}</p><div class="tutorial-example tracking-example"><span class="example-face">◎</span><span class="tracking-points">••••••••</span><kbd>${escapeHtml(applicationSettings.calibrateHotkey)}</kbd></div><button id="tutorial-permissions" class="primary">${t('allowMediaPermissions')}</button><small id="tutorial-permissions-hint" class="tutorial-permissions-hint">${t('tutorialPermissionsRequired')}</small></article>
-      <article class="tutorial-step"><span class="tutorial-index">5 / 6</span><h1>${t('tutorialStream')}</h1><p>${t('tutorialStreamText')}</p><div class="tutorial-stream-example"><span class="alpha-example">Alpha</span><span class="chroma-example">Chroma</span><strong>OBS</strong></div></article>
-      <article class="tutorial-step"><span class="tutorial-index">6 / 6</span><h1>${t('tutorialControls')}</h1><p>${t('tutorialControlsText')}</p><div class="tutorial-key-grid"><kbd>${escapeHtml(applicationSettings.resetHotkey)}</kbd><span>${t('resetAvatar')}</span><kbd>${escapeHtml(applicationSettings.centerHotkey)}</kbd><span>${t('centerFace')}</span><kbd>${escapeHtml(applicationSettings.calibrateHotkey)}</kbd><span>${t('calibrateShort')}</span><kbd>${escapeHtml(applicationSettings.streamHotkey)}</kbd><span>${t('streamMode')}</span></div></article>
+      <article class="tutorial-step active"><span class="tutorial-index">1 / 6</span><span class="tutorial-icon tutorial-logo" aria-hidden="true"><img src="/brand-logo.webp" alt="" /></span><h1>${t('tutorialBrandWelcome')}</h1><p>${t('tutorialWelcomeText')}</p><label class="tutorial-language">${t('tutorialChooseLanguage')}<select id="tutorial-language">${localeOptions()}</select></label></article>
+      <article class="tutorial-step"><span class="tutorial-index">2 / 6</span><span class="tutorial-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg></span><h1>${t('tutorialFormats')}</h1><p>${t('tutorialFormatsText')}</p><div class="tutorial-format-grid"><div><span class="format-visual format-3d"><i></i></span><strong>3D · VRM</strong><small>${t('available')}</small></div><div><span class="format-visual format-live2d"><i></i></span><strong>Live2D</strong><small>${t(isMobileDevice() ? 'pcOnly' : 'vtsKind')}</small></div><div><span class="format-visual format-png"><i></i></span><strong>PNGTuber</strong><small>${t('available')}</small></div></div></article>
+      <article class="tutorial-step"><span class="tutorial-index">3 / 6</span><span class="tutorial-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8l8 4.6v9.2l-8 4.6-8-4.6V7.4z"/><path d="M4 7.4l8 4.6 8-4.6M12 12v9.2"/></svg></span><h1>${t('tutorialAvatar')}</h1><p>${t('tutorialAvatarText')}</p><div class="tutorial-example scene-example"><span class="example-avatar"></span><span class="example-axis x"></span><span class="example-axis y"></span><span class="example-axis z"></span></div></article>
+      <article class="tutorial-step"><span class="tutorial-index">4 / 6</span><span class="tutorial-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><circle cx="12" cy="11" r="3.2"/><path d="M7.5 17.2c1-1.8 2.6-2.7 4.5-2.7s3.5.9 4.5 2.7"/></svg></span><h1>${t('tutorialTracking')}</h1><p>${t('tutorialTrackingText')}</p><div class="tutorial-example tracking-example"><span class="example-face">◎</span><span class="tracking-points">••••••••</span><kbd>${escapeHtml(applicationSettings.calibrateHotkey)}</kbd></div><div class="tutorial-permission-status"><span class="permission-chip" data-permission-chip>${t('camera')}</span><span class="permission-chip" data-permission-chip>${t('microphone')}</span></div><button id="tutorial-permissions" class="primary">${t('allowMediaPermissions')}</button><small id="tutorial-permissions-hint" class="tutorial-permissions-hint">${t('tutorialPermissionsRequired')}</small></article>
+      <article class="tutorial-step"><span class="tutorial-index">5 / 6</span><span class="tutorial-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></svg></span><h1>${t('tutorialStream')}</h1><p>${t('tutorialStreamText')}</p><div class="tutorial-stream-example"><span class="alpha-example">Alpha</span><span class="chroma-example">Chroma</span><strong>OBS</strong></div></article>
+      <article class="tutorial-step"><span class="tutorial-index">6 / 6</span><span class="tutorial-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7 14h10"/></svg></span><h1>${t('tutorialControls')}</h1><p>${t('tutorialControlsText')}</p><div class="tutorial-key-grid"><kbd>${escapeHtml(applicationSettings.resetHotkey)}</kbd><span>${t('resetAvatar')}</span><kbd>${escapeHtml(applicationSettings.centerHotkey)}</kbd><span>${t('centerFace')}</span><kbd>${escapeHtml(applicationSettings.calibrateHotkey)}</kbd><span>${t('calibrateShort')}</span><kbd>${escapeHtml(applicationSettings.streamHotkey)}</kbd><span>${t('streamMode')}</span></div></article>
       <label class="check tutorial-dismiss"><input id="tutorial-dismiss" type="checkbox" checked /> ${t('dontShowAgain')}</label>
       <footer><button id="tutorial-previous" disabled>${t('previous')}</button><button id="tutorial-next" class="primary">${t('next')}</button></footer>
     </div></section>
@@ -274,13 +350,16 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
         <div id="expression-mapping" class="expression-mapping"></div>
       </details>
 
-      <details open data-panel="tracking"><summary>${t('facialTracking')}</summary>
+      <details open data-panel="expressions" class="vrm-animations-panel"><summary>${t('animationsTitle')}</summary><div id="vrm-animations"></div></details>
+
+      <details open data-panel="tracking"><summary data-png-title="${t('microphone')}">${t('facialTracking')}</summary>
         <label class="check"><input id="mouth-only-mode" type="checkbox" ${settings.mouthOnlyMode ? 'checked' : ''} /> ${t('mouthOnlyMode')}</label>
         <p class="hint">${t('mouthOnlyHint')}</p>
         <label class="check"><input id="idle-animation" type="checkbox" ${settings.idleAnimation ? 'checked' : ''} /> ${t('idleAnimation')}</label>
         <p class="hint">${t('idleAnimationHint')}</p>
         <button id="calibrate-tracking" class="secondary">${t('calibrate')}</button>
         <p class="hint">${t('calibrateHint')}</p>
+        <div id="calibration-profiles" class="calibration-profiles"></div>
         <label>${t('mouthIntensity')} <input id="mouth-sensitivity" type="range" min="0.5" max="2" step="0.1" value="${settings.mouthSensitivity}" /><output id="mouth-sensitivity-output">${formatNumber(settings.mouthSensitivity)}</output></label>
         <label>${t('mouthThreshold')} <input id="mouth-threshold" type="range" min="0" max="0.4" step="0.01" value="${settings.mouthThreshold}" /><output id="mouth-threshold-output">${formatNumber(settings.mouthThreshold)}</output></label>
         <label>${t('mouthMax')} <input id="mouth-max" type="range" min="0.2" max="1" step="0.02" value="${settings.mouthMax}" /><output id="mouth-max-output">${formatNumber(settings.mouthMax)}</output></label>
@@ -325,7 +404,7 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
       <details data-panel="tracking"><summary>${t('trackingExperimental')}</summary>
         <div class="experimental-notice"><strong>${t('experimentalFeature')}</strong><span>${t('trackingExperimentalHint')}</span></div>
         ${nativeEngineAvailable() ? `<label>${t('nativeTrackingEngine')} <span class="module-badge costly">${t('nativeTrackingBeta')}</span> <select id="tracking-engine"><option value="web">${t('nativeTrackingEngineWeb')}</option><option value="native">${t('nativeTrackingEngineNative')}</option></select></label>
-        <p class="hint" id="tracking-engine-hint">${t('nativeTrackingEngineHint')}</p>` : ''}
+        <p class="hint" id="tracking-engine-hint">${t(nativeEngineHint())}</p>` : ''}
         <label class="check"><input id="hand-tracking-worker" type="checkbox" ${settings.handTrackingWorker ? 'checked' : ''} /> ${t('handWorker')}</label><p class="hint">${t('handWorkerHint')}</p>
       </details>
 
@@ -410,13 +489,23 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
       </details>
 
       <details open data-panel="stream"><summary>${t('stream')}</summary>
-        <label>${t('background')} <select id="background-mode"><option value="chroma">${t('chromaKey')}</option><option value="transparent">${t('alphaAlways')}</option><option value="transparent-stream">${t('alphaStreamOnly')}</option></select></label>
-        <label>${t(mobile ? 'backgroundColorMobile' : 'chromaPreset')} <select id="chroma-preset"><option value="#ff00ff">${t('colorMagenta')}</option><option value="#00ff00">${t('themeGreen')}</option><option value="#0000ff">${t('themeBlue')}</option><option value="#00ffff">${t('themeCyan')}</option><option value="#000000">${t('colorBlack')}</option><option value="#ffffff">${t('colorWhite')}</option><option value="custom">${t('customOption')}</option></select></label>
+        <label>${t('background')} <select id="background-mode"><option value="chroma" data-swatch="#00b140">${t('chromaKey')}</option><option value="transparent" data-swatch="checker">${t('alphaAlways')}</option><option value="transparent-stream" data-swatch="checker">${t('alphaStreamOnly')}</option></select></label>
+        <label>${t(mobile ? 'backgroundColorMobile' : 'chromaPreset')} <select id="chroma-preset"><option value="#ff00ff" data-swatch="#ff00ff">${t('colorMagenta')}</option><option value="#00ff00" data-swatch="#00ff00">${t('themeGreen')}</option><option value="#0000ff" data-swatch="#0000ff">${t('themeBlue')}</option><option value="#00ffff" data-swatch="#00ffff">${t('themeCyan')}</option><option value="#000000" data-swatch="#000000">${t('colorBlack')}</option><option value="#ffffff" data-swatch="#ffffff">${t('colorWhite')}</option><option value="custom">${t('customOption')}</option></select></label>
         <label>${t('customColor')} <span class="color-row"><input id="chroma-color" type="color" value="${settings.chromaColor}" /><input id="chroma-hex" type="text" value="${settings.chromaColor}" maxlength="7" spellcheck="false" /></span></label>
         <label class="check"><input id="always-on-top" type="checkbox" ${settings.alwaysOnTop ? 'checked' : ''} /> ${t('alwaysOnTopStream')}</label>
-        <p class="hint">${t('obsHint')}</p>
-        <button id="stream-mode" class="stream-button">${t('enterStream')}</button>
+        <p class="hint">${t('obsHint')} ${mobile ? '' : `<a class="hint-link" href="${docsPage('guide/streaming', applicationSettings.locale)}" target="_blank" rel="noreferrer">${t('streamObsGuide')}</a>`}</p>
+        <button id="stream-mode" class="stream-button" data-hud-label="${t('enterStream')}"><span data-stream-label>${t('enterStream')}</span><kbd class="hud-key" data-hud-key="streamHotkey"></kbd></button>
       </details>
+      ${mobile ? '' : `<details data-panel="stream"><summary>${t('vrchatOscTitle')} <span class="module-badge costly">${t('vrchatOscBeta')}</span><span class="osc-state-dot" data-state="${settings.vrchatOscEnabled ? 'waiting' : 'off'}" aria-hidden="true"></span></summary>
+        <p class="hint">${t('vrchatOscHint')}</p>
+        <label class="check"><input id="vrchat-osc-enabled" type="checkbox" ${settings.vrchatOscEnabled ? 'checked' : ''} /> ${t('vrchatOscEnable')}</label>
+        <label>${t('vrchatOscHost')} <input id="vrchat-osc-host" type="text" maxlength="64" spellcheck="false" /></label>
+        <label>${t('vrchatOscPort')} <input id="vrchat-osc-port" type="number" min="1" max="65535" step="1" value="${settings.vrchatOscPort}" /></label>
+        <p class="hint">${t('vrchatOscHostHint')}</p>
+        <p class="hint">${t('vrchatOscAvatarHint')}</p>
+        <p class="hint status-chip" id="vrchat-osc-status" data-state="${settings.vrchatOscEnabled ? 'waiting' : 'off'}">${t(settings.vrchatOscEnabled ? 'vrchatOscWaiting' : 'vrchatOscOff')}</p>
+        <p class="hint osc-warning" id="vrchat-osc-warning" hidden></p>
+      </details>`}
 
       <section id="virtual-camera-controls" class="virtual-camera-controls" data-panel="virtual-camera" hidden>
         <h3>${t('virtualCameraTitle')}</h3>
@@ -436,14 +525,14 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
 
       <section id="tracking-debug" class="tracking-debug" data-panel="debug" hidden></section>
     </aside>
-    <main class="stage"><div id="canvas-host"></div><div class="hud"><div class="metrics"><span>${t('renderMetric')} <b id="render-fps">0</b> FPS</span><span>${t('trackingCategory')} <b id="tracking-fps">0</b> FPS</span><span>${t('handsMetric')} <b id="hand-count">0</b><b id="hand-gesture" class="hand-gesture" title="${t('handGestureMetric')}"></b></span></div><div class="hud-actions"><button id="hud-save">${t('save')}</button><button id="hud-calibrate" class="countdown-button"><span>${t('calibrateShort')}</span><b id="calibration-countdown"></b></button><button id="hud-reset" title="${t('initialPoseTitle')}${mobile ? '' : ` (${escapeHtml(applicationSettings.resetHotkey)})`}">${t('initialPose')}</button><button id="hud-center" title="${t('centerFace')}${mobile ? '' : ` (${escapeHtml(applicationSettings.centerHotkey)})`}">${escapeHtml(applicationSettings.centerHotkey)}</button></div></div><div id="avatar-preview-toolbar" class="avatar-preview-toolbar hidden"><strong id="preview-name"></strong><button id="close-avatar-preview">${t('close')}</button><button id="select-avatar-preview" class="primary">${t('useAvatar')}</button></div></main>`;
+    <main class="stage"><div id="canvas-host"></div><div class="hud"><div class="metrics"><span>${t('renderMetric')} <b id="render-fps">0</b> FPS</span><span>${t('trackingCategory')} <b id="tracking-fps">0</b> FPS</span><span>${t('handsMetric')} <b id="hand-count">0</b><b id="hand-gesture" class="hand-gesture" title="${t('handGestureMetric')}"></b></span></div><div class="hud-actions"><button id="hud-save">${t('save')}</button><button id="hud-calibrate" class="countdown-button" data-hud-label="${t('calibrateShort')}"><span>${t('calibrateShort')}<kbd class="hud-key" data-hud-key="calibrateHotkey"></kbd></span><b id="calibration-countdown"></b></button><button id="hud-reset" data-hud-label="${t('initialPoseTitle')}">${t('initialPose')}<kbd class="hud-key" data-hud-key="resetHotkey"></kbd></button><button id="hud-center" data-hud-label="${t('centerViewTitle')}">${t('centerShort')}<kbd class="hud-key" data-hud-key="centerHotkey"></kbd></button></div></div><div id="avatar-preview-toolbar" class="avatar-preview-toolbar hidden"><strong id="preview-name"></strong><button id="close-avatar-preview">${t('close')}</button><button id="select-avatar-preview" class="primary">${t('useAvatar')}</button></div></main>`;
 
   const $ = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
   const value = <T extends HTMLInputElement | HTMLSelectElement>(selector: string) => $(selector) as T;
   const activeExpressions = new Set<string>(settings.activeExpressions);
   let avatarExpressions: AvatarExpressionInfo[] = [];
   let pendingBinding: string | undefined;
-  let pendingAppBinding: 'resetHotkey' | 'streamHotkey' | 'toggleUiHotkey' | 'centerHotkey' | 'calibrateHotkey' | undefined;
+  let pendingAppBinding: 'resetHotkey' | 'streamHotkey' | 'toggleUiHotkey' | 'centerHotkey' | 'calibrateHotkey' | 'calibrationProfileHotkey' | undefined;
   let profilePreviewTimer: number | undefined;
   let virtualCameraActive = false;
   const patch = (next: Partial<AppSettings>) => {
@@ -506,6 +595,17 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
   $('#hud-calibrate').addEventListener('click', events.onCalibrate);
   $('#hud-reset').addEventListener('click', events.onResetAvatar);
   $('#hud-center').addEventListener('click', events.onCenterAvatar);
+  // Each HUD button shows its shortcut as a keycap (none on a phone) and says it in the tooltip.
+  const refreshHudKeys = () => {
+    root.querySelectorAll<HTMLElement>('[data-hud-key]').forEach((keycap) => {
+      const key = mobile ? '' : String(applicationSettings[keycap.dataset.hudKey as 'resetHotkey' | 'centerHotkey' | 'calibrateHotkey' | 'streamHotkey'] ?? '');
+      keycap.textContent = key.length === 1 ? key.toUpperCase() : key;
+      keycap.hidden = !key;
+      const button = keycap.closest<HTMLElement>('[data-hud-label]');
+      if (button) button.title = key ? `${button.dataset.hudLabel} (${keycap.textContent})` : button.dataset.hudLabel ?? '';
+    });
+  };
+  refreshHudKeys();
   $('#update-preview').addEventListener('click', events.onUpdatePreview);
   $('#export-avatar-settings').addEventListener('click', () => events.onExportSettings(false));
   $('#export-all-settings').addEventListener('click', () => events.onExportSettings(true));
@@ -541,6 +641,8 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
   };
   root.querySelectorAll<HTMLButtonElement>('[data-avatar-kind]').forEach((button) => button.addEventListener('click', () => {
     selectedKind = (button.dataset.avatarKind ?? 'vrm') as AvatarSourceKind;
+    // A VRM preview left open would stay on screen under the PNGTuber or Live2D list.
+    if (selectedKind !== 'vrm' && $('#home-screen').classList.contains('preview-open')) events.onClosePreview();
     root.querySelectorAll('.avatar-type-switch button').forEach((other) => other.classList.toggle('active', other === button));
     applyKind();
   }));
@@ -552,9 +654,18 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
     url: 'https://www.live2d.com/en/sdk/license/',
     open: events.onOpenExternal
   }));
-  $('#open-credits-home').addEventListener('click', () => { $('#settings-modal').classList.remove('hidden'); window.requestAnimationFrame(() => $('#credits-section').scrollIntoView({ behavior: 'smooth', block: 'center' })); });
+  const selectSettingsCategory = bindSettingsNav(root);
+  $('#open-credits-home').addEventListener('click', () => { selectSettingsCategory('about'); $('#settings-modal').classList.remove('hidden'); window.requestAnimationFrame(() => $('#credits-section').scrollIntoView({ behavior: scrollBehavior(), block: 'center' })); });
+  $('#open-third-party').addEventListener('click', () => showThirdPartyNotices(t, events.onOpenExternal, applicationSettings.locale));
   root.querySelectorAll<HTMLAnchorElement>('a[target="_blank"]').forEach((anchor) => anchor.addEventListener('click', (event) => { event.preventDefault(); events.onOpenExternal(anchor.href); }));
-  root.querySelectorAll<HTMLElement>('.storage-actions').forEach((actions) => {
+  root.querySelectorAll<HTMLButtonElement>('[data-open-folder]').forEach((button) => button.addEventListener('click', () => {
+    void invoke('open_app_folder', { kind: button.dataset.openFolder }).catch((error) => {
+      const box = $('#storage-error');
+      box.hidden = false;
+      box.textContent = String(error);
+    });
+  }));
+  root.querySelectorAll<HTMLElement>('.storage-actions[data-storage]').forEach((actions) => {
     const kind = actions.dataset.storage === 'data' ? 'data' : 'extensions';
     actions.querySelector('[data-storage-change]')!.addEventListener('click', () => events.onChangeStorage(kind, false));
     actions.querySelector('[data-storage-reset]')!.addEventListener('click', () => events.onChangeStorage(kind, true));
@@ -567,7 +678,13 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
   const syncTutorialGate = () => {
     const blocked = !mediaPermissionsGranted && Boolean(root.querySelectorAll('.tutorial-step')[tutorialStep]?.querySelector('#tutorial-permissions'));
     $<HTMLButtonElement>('#tutorial-next').disabled = blocked;
+    // Skipping past the permissions step is held back the same way as Next.
+    $<HTMLButtonElement>('#tutorial-skip').disabled = blocked;
     $('#tutorial-permissions-hint').classList.toggle('hidden', !blocked);
+    root.querySelectorAll<HTMLElement>('[data-permission-chip]').forEach((chip) => {
+      chip.classList.toggle('granted', mediaPermissionsGranted);
+      chip.dataset.state = t(mediaPermissionsGranted ? 'permissionAllowed' : 'permissionPending');
+    });
   };
   const showTutorialStep = (next: number) => {
     tutorialStep = Math.max(0, Math.min(tutorialStepCount - 1, next));
@@ -575,15 +692,33 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
     root.querySelectorAll('.tutorial-progress span').forEach((step, index) => step.classList.toggle('active', index <= tutorialStep));
     $<HTMLButtonElement>('#tutorial-previous').disabled = tutorialStep === 0;
     $('#tutorial-next').textContent = tutorialStep === tutorialStepCount - 1 ? t('finish') : t('next');
+    $('#tutorial-step-label').textContent = t('tutorialStepOf').replace('{n}', String(tutorialStep + 1)).replace('{total}', String(tutorialStepCount));
+    $('#tutorial-skip').hidden = tutorialStep === tutorialStepCount - 1;
     syncTutorialGate();
+  };
+  const closeTutorial = () => {
+    if (value<HTMLInputElement>('#tutorial-dismiss').checked) patchApplication({ tutorialCompleted: true });
+    $('#tutorial-modal').classList.add('hidden');
   };
   $('#show-tutorial').addEventListener('click', () => { showTutorialStep(0); $('#tutorial-modal').classList.remove('hidden'); });
   $('#tutorial-previous').addEventListener('click', () => showTutorialStep(tutorialStep - 1));
   $('#tutorial-next').addEventListener('click', () => {
     if (tutorialStep < tutorialStepCount - 1) { showTutorialStep(tutorialStep + 1); return; }
-    if (value<HTMLInputElement>('#tutorial-dismiss').checked) patchApplication({ tutorialCompleted: true });
-    $('#tutorial-modal').classList.add('hidden');
+    closeTutorial();
   });
+  $('#tutorial-skip').addEventListener('click', closeTutorial);
+  // Enter goes on and Escape skips (both held at the permissions step, like the buttons).
+  document.addEventListener('keydown', (event) => {
+    if ($('#tutorial-modal').classList.contains('hidden') || document.querySelector('.notice-modal, .vs-select-menu')) return;
+    const target = event.target as HTMLElement;
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!$<HTMLButtonElement>('#tutorial-skip').disabled) closeTutorial(); return; }
+    if (event.key === 'Enter' && !event.isComposing && !target.closest('button, select, input, a, .vs-select')) {
+      event.preventDefault();
+      const next = $<HTMLButtonElement>('#tutorial-next');
+      if (!next.disabled) next.click();
+    }
+  });
+  showTutorialStep(0);
   $('#start-camera').addEventListener('click', () => events.onCamera(value<HTMLSelectElement>('#camera').value));
   // Picking the phone goes straight to pairing; local cameras still wait for the Tracking button.
   bindSelect('#camera', (id) => { if (id === PHONE_LINK_CAMERA) events.onCamera(id); else events.onCameraSelected(id); });
@@ -645,11 +780,14 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
       event.stopImmediatePropagation();
       const field = pendingAppBinding;
       pendingAppBinding = undefined;
-      const next = event.key === 'Escape' ? applicationSettings[field] : normalizedKey(event.key);
+      // The calibration profile key is optional: Delete or Backspace unassigns it.
+      const clear = field === 'calibrationProfileHotkey' && (event.key === 'Delete' || event.key === 'Backspace');
+      const next = clear ? '' : event.key === 'Escape' ? applicationSettings[field] : normalizedKey(event.key);
       patchApplication({ [field]: next });
+      refreshHudKeys();
       const button = root.querySelector<HTMLButtonElement>(`[data-bind-app="${field}"]`)!;
       button.classList.remove('listening');
-      button.querySelector('kbd')!.textContent = next;
+      button.querySelector('kbd')!.textContent = next || t('unassignedKey');
       return;
     }
     if (!pendingBinding) return;
@@ -659,7 +797,7 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
     pendingBinding = undefined;
     const next = { ...settings.expressionHotkeys };
     if (event.key === 'Escape' || event.key === 'Delete' || event.key === 'Backspace') delete next[name];
-    else if ([applicationSettings.resetHotkey, applicationSettings.centerHotkey, applicationSettings.calibrateHotkey, applicationSettings.streamHotkey, applicationSettings.toggleUiHotkey].map(normalizedKey).includes(normalizedKey(event.key))) $('#status').textContent = t('reservedKey');
+    else if ([applicationSettings.resetHotkey, applicationSettings.centerHotkey, applicationSettings.calibrateHotkey, applicationSettings.streamHotkey, applicationSettings.toggleUiHotkey, applicationSettings.calibrationProfileHotkey].filter(Boolean).map(normalizedKey).includes(normalizedKey(event.key))) $('#status').textContent = t('reservedKey');
     else next[name] = normalizedKey(event.key);
     patch({ expressionHotkeys: next });
     renderExpressions();
@@ -770,6 +908,22 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
   $('#chroma-hex').addEventListener('change', (event) => { value<HTMLSelectElement>('#chroma-preset').value = 'custom'; setChromaColor((event.target as HTMLInputElement).value); });
   bindSelect('#chroma-preset', (color) => { if (color !== 'custom') setChromaColor(color); });
   $('#always-on-top').addEventListener('change', (event) => patch({ alwaysOnTop: (event.target as HTMLInputElement).checked }));
+  // VRChat (OSC): desktop only, so the panel may be missing.
+  root.querySelector('#vrchat-osc-enabled')?.addEventListener('change', (event) => patch({ vrchatOscEnabled: (event.target as HTMLInputElement).checked }));
+  // Set here, not in the markup: the host is free text.
+  const vrchatOscHost = root.querySelector<HTMLInputElement>('#vrchat-osc-host');
+  if (vrchatOscHost) vrchatOscHost.value = settings.vrchatOscHost;
+  vrchatOscHost?.addEventListener('change', (event) => {
+    const input = event.target as HTMLInputElement;
+    input.value = input.value.trim() || defaultSettings.vrchatOscHost;
+    patch({ vrchatOscHost: input.value });
+  });
+  root.querySelector('#vrchat-osc-port')?.addEventListener('change', (event) => {
+    const input = event.target as HTMLInputElement;
+    const port = Number(input.value);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) { input.value = String(settings.vrchatOscPort); return; }
+    patch({ vrchatOscPort: port });
+  });
   const setVirtualCameraColor = (color: string) => { if (!/^#[0-9a-f]{6}$/i.test(color)) return; value<HTMLInputElement>('#virtual-camera-color').value = color; value<HTMLInputElement>('#virtual-camera-hex').value = color.toLowerCase(); patch({ virtualCameraBackgroundColor: color.toLowerCase() }); };
   $('#virtual-camera-color').addEventListener('input', (event) => setVirtualCameraColor((event.target as HTMLInputElement).value));
   $('#virtual-camera-hex').addEventListener('change', (event) => setVirtualCameraColor((event.target as HTMLInputElement).value));
@@ -792,7 +946,11 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
   $('#glasses-tracking-mode').addEventListener('change', (event) => patch({ glassesTrackingMode: (event.target as HTMLInputElement).checked }));
   document.querySelector('#tutorial-permissions')?.addEventListener('click', events.onRequestPermissions);
   document.querySelectorAll('[data-media-permissions]').forEach((button) => button.addEventListener('click', events.onRequestPermissions));
-  const updateMicrophone = (id: string) => { patch({ microphoneId: id }); if (settings.microphoneMouthEnabled) events.onMicrophone(id, true); };
+  // A PNGTuber listens to the microphone even with "mouth from microphone" off, so a new choice restarts it too.
+  const updateMicrophone = (id: string) => {
+    patch({ microphoneId: id });
+    if (settings.microphoneMouthEnabled || document.body.classList.contains('avatar-kind-png')) events.onMicrophone(id, true);
+  };
   bindSelect('#microphone', updateMicrophone);
   bindSelect('#home-microphone', updateMicrophone);
   bindSelect('#home-camera', (id) => patch({ cameraId: id }));
@@ -832,10 +990,27 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
     document.documentElement.dataset.theme = theme;
     patchApplication({ accentTheme: theme as ApplicationSettings['accentTheme'] });
   });
+  // Settings → Accessibility: saved app-wide and applied to <html> at once.
+  const patchAccessibility = (next: Partial<ApplicationSettings>) => { patchApplication(next); applyAccessibility(applicationSettings); };
+  value<HTMLSelectElement>('#app-reduce-motion').value = applicationSettings.reduceMotion;
+  value<HTMLSelectElement>('#app-interface-scale').value = String(applicationSettings.interfaceScale);
+  $('#app-reduce-motion').addEventListener('change', (event) => patchAccessibility({ reduceMotion: (event.target as HTMLSelectElement).value as ReduceMotion }));
+  $('#app-interface-scale').addEventListener('change', (event) => patchAccessibility({ interfaceScale: Number((event.target as HTMLSelectElement).value) as InterfaceScale }));
+  $('#app-high-contrast').addEventListener('change', (event) => patchAccessibility({ highContrast: (event.target as HTMLInputElement).checked }));
+  $('#app-focus-always').addEventListener('change', (event) => patchAccessibility({ alwaysShowFocus: (event.target as HTMLInputElement).checked }));
+  $('#app-underline-links').addEventListener('change', (event) => patchAccessibility({ underlineLinks: (event.target as HTMLInputElement).checked }));
+  value<HTMLSelectElement>('#app-text-scale').value = String(applicationSettings.textScale);
+  $('#app-text-scale').addEventListener('change', (event) => {
+    const raw = (event.target as HTMLSelectElement).value;
+    patchAccessibility({ textScale: (raw === 'system' ? 'system' : Number(raw)) as TextScale });
+  });
+  root.querySelector('#app-haptics')?.addEventListener('change', (event) => patchAccessibility({ haptics: (event.target as HTMLInputElement).checked }));
   $('#app-auto-save').addEventListener('change', (event) => patchApplication({ autoSave: (event.target as HTMLInputElement).checked }));
   $('#app-previews').addEventListener('change', (event) => patchApplication({ profilePreviewsEnabled: (event.target as HTMLInputElement).checked }));
   $('#app-confirm-delete').addEventListener('change', (event) => patchApplication({ confirmProfileDelete: (event.target as HTMLInputElement).checked }));
   $('#app-check-updates').addEventListener('change', (event) => patchApplication({ checkForUpdates: (event.target as HTMLInputElement).checked }));
+  // A new channel is checked at the next start, and a release skipped on the old one is offered again.
+  $('#app-update-channel').addEventListener('change', (event) => patchApplication({ updateChannel: (event.target as HTMLSelectElement).value === 'beta' ? 'beta' : 'stable', lastUpdateCheck: 0, skippedUpdateVersion: '' }));
   $('#check-updates').addEventListener('click', events.onCheckUpdates);
   // Off hides every way into the Debug tab (body.debug-tools-off in style.css) and leaves it if open.
   const applyDebugTools = (enabled: boolean) => {
@@ -912,6 +1087,10 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
   $('#stream-mode').addEventListener('click', () => { stream = !stream; events.onStreamMode(stream); });
   $('#close-avatar-preview').addEventListener('click', events.onClosePreview);
   $('#select-avatar-preview').addEventListener('click', events.onSelectPreview);
+
+  // Settings drop-downs get a styled list on desktop (custom-select.ts), also those added later.
+  // The home screen and the editor sidebar too (cameras, mapping rows and module panels arrive later).
+  for (const scope of ['#settings-modal', '#home-screen', '.sidebar', '#tutorial-modal']) watchSelects(root.querySelector<HTMLElement>(scope));
 
   return {
     setStatus(message, error = false) { const status = $('#status'); status.textContent = message; status.classList.toggle('error', error); },
@@ -1077,7 +1256,12 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
       ($('#apply-lighting-recommendation') as HTMLButtonElement).disabled = false;
     },
     // Escape and the hotkey leave stream mode without this button, so keep its state in step.
-    setStreamMode(enabled) { stream = enabled; $('#stream-mode').textContent = enabled ? t('exitStream') : t('enterStream'); }
+    setStreamMode(enabled) {
+      stream = enabled;
+      // The label sits next to the hotkey's keycap (the phone replaces the whole text).
+      const label = $('#stream-mode').querySelector('[data-stream-label]');
+      if (label) label.textContent = enabled ? t('exitStream') : t('enterStream'); else $('#stream-mode').textContent = enabled ? t('exitStream') : t('enterStream');
+    }
     , setVirtualCameraModule(enabled) {
       const tab = $('#virtual-camera-tab') as HTMLButtonElement;
       tab.hidden = !enabled;
@@ -1107,6 +1291,20 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
       $('#clear-gaze-calibration').hidden = Boolean(step) || !calibrated;
       $('#gaze-calibration-status').textContent = step ? t(GAZE_STEP_LABELS[step][1]) : t(calibrated ? gazeCalibratedKey : 'gazeNotCalibrated');
     }
+    , syncCalibrationControls(next) {
+      settings = { ...settings, eyeCalibration: next.eyeCalibration, gazeCalibration: next.gazeCalibration, gazeAuto: next.gazeAuto, eyeOpenness: next.eyeOpenness, glassesTrackingMode: next.glassesTrackingMode, lowLightMode: next.lowLightMode, highLightMode: next.highLightMode, trackingStability: next.trackingStability, keepCameraFrameRate: next.keepCameraFrameRate };
+      value<HTMLInputElement>('#glasses-tracking-mode').checked = next.glassesTrackingMode;
+      value<HTMLInputElement>('#low-light').checked = next.lowLightMode;
+      value<HTMLInputElement>('#high-light').checked = next.highLightMode;
+      value<HTMLInputElement>('#gaze-auto').checked = next.gazeAuto;
+      value<HTMLInputElement>('#keep-camera-frame-rate').checked = next.keepCameraFrameRate;
+      for (const [id, number] of [['eye-openness', next.eyeOpenness], ['tracking-stability', next.trackingStability]] as const) {
+        value<HTMLInputElement>(`#${id}`).value = String(number);
+        value<HTMLInputElement>(`#${id}-output`).value = String(number);
+      }
+      this.setEyeCalibrationState(undefined, 0, Boolean(next.eyeCalibration));
+      this.setGazeCalibrationState(undefined, 0, Boolean(next.gazeCalibration));
+    }
     , setCalibrationCountdown(seconds) { const output = $('#calibration-countdown'); output.textContent = seconds && seconds > 0 ? String(seconds) : ''; $('#hud-calibrate').classList.toggle('counting', Boolean(seconds && seconds > 0)); $('#calibrate-tracking').textContent = seconds && seconds > 0 ? `${t('lookForward')} · ${seconds}` : t('calibrate'); }
     , setHardwareDevices(devices) {
       const tracking = value<HTMLSelectElement>('#tracking-device');
@@ -1123,7 +1321,7 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
       $('#data-directory').textContent = paths.dataDir;
       $('#plugins-directory').textContent = paths.extensionsDir;
       const storage = paths.storage;
-      root.querySelectorAll<HTMLElement>('.storage-actions').forEach((actions) => {
+      root.querySelectorAll<HTMLElement>('.storage-actions[data-storage]').forEach((actions) => {
         actions.hidden = !storage?.movable;
         const custom = actions.dataset.storage === 'data' ? storage?.dataCustom : storage?.extensionsCustom;
         actions.querySelector<HTMLElement>('[data-storage-reset]')!.hidden = !custom;
@@ -1137,8 +1335,24 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
       const option = root.querySelector<HTMLOptionElement>('#tracking-engine option[value="native"]');
       if (option) option.disabled = !available;
       const hint = root.querySelector<HTMLElement>('#tracking-engine-hint');
-      if (hint) hint.textContent = t(available ? 'nativeTrackingEngineHint' : 'nativeTrackingUnavailable');
+      if (hint) hint.textContent = t(available ? nativeEngineHint() : 'nativeTrackingUnavailable');
       $('#keep-frame-rate-row').hidden = !available || settings.trackingEngine !== 'native';
+    },
+    setVrchatOscStatus(state, error, avatar) {
+      const status = root.querySelector<HTMLElement>('#vrchat-osc-status');
+      if (!status) return;
+      status.classList.toggle('error', state === 'error');
+      // Sending to an avatar without face tracking parameters moves nothing: shown as a warning.
+      const noFaceTracking = state === 'sending' && Boolean(avatar?.name) && avatar?.faceTracking === false;
+      const shown = noFaceTracking ? 'waiting' : state;
+      status.dataset.state = shown;
+      root.querySelector<HTMLElement>('.osc-state-dot')?.setAttribute('data-state', shown);
+      status.textContent = state === 'error' ? `${t('vrchatOscError')} ${error}` : t(state === 'sending' ? 'vrchatOscSending' : state === 'waiting' ? 'vrchatOscWaiting' : 'vrchatOscOff');
+      // The avatar whose OSC config the values follow (VRChat on this PC); a wrong guess is fixed by changing avatar in VRChat.
+      if (state !== 'off' && state !== 'error' && avatar?.name) status.textContent += ` ${t('vrchatOscAvatar')} ${avatar.name}`;
+      // The warning goes on its own line under the chip, which stays one short line.
+      const warning = root.querySelector<HTMLElement>('#vrchat-osc-warning');
+      if (warning) { warning.hidden = !noFaceTracking; warning.textContent = noFaceTracking ? t('vrchatOscNoFaceTracking') : ''; }
     },
     selectedAvatarKind() { return selectedKind; },
     openSettings() { $('#settings-modal').classList.remove('hidden'); },
@@ -1270,22 +1484,28 @@ function deviceOptions(devices: MediaDeviceInfo[], selected: string, kindLabel: 
 function escapeHtml(value: string): string { const element = document.createElement('span'); element.textContent = value; return element.innerHTML; }
 function formatNumber(value: number): string { return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/0+$/, '').replace(/\.$/, ''); }
 /** Settings → Phone camera. Desktop only: on the phone the link runs the other way. */
-/** The tracking engine choice exists in the desktop app only; Android and a browser always track on the web. */
+/** The tracking engine choice exists in the app (desktop and Android); a browser always tracks on the web. */
 function nativeEngineAvailable(): boolean {
-  return !isMobileDevice() && '__TAURI_INTERNALS__' in window;
+  return '__TAURI_INTERNALS__' in window;
+}
+
+/** The engine hint: the phone runs native tracking on its CPU with its own camera. */
+function nativeEngineHint(): TranslationKey {
+  return isMobileDevice() ? 'nativeTrackingEngineHintAndroid' : 'nativeTrackingEngineHint';
 }
 
 function phoneCameraSettings(settings: ApplicationSettings, t: Translate): string {
   const quality = (value: PhoneCameraQuality, label: string) => `<option value="${value}" ${settings.phoneCameraQuality === value ? 'selected' : ''}>${label}</option>`;
   return `
-        <h2 id="phone-camera-settings">${t('phoneSettingsTitle')}</h2>
+        <h2 id="phone-camera-settings" class="settings-pane-dup">${t('phoneSettingsTitle')}</h2>
         <p class="hint">${t('phoneSettingsIntro')}</p>
+        <div class="settings-card">
         <label class="check"><input id="phone-camera-enabled" type="checkbox" ${settings.phoneCameraEnabled ? 'checked' : ''} /> ${t('phoneSettingsEnable')}</label>
         <div id="phone-camera-options" class="phone-camera-options" ${settings.phoneCameraEnabled ? '' : 'hidden'}>
           <label class="check"><input id="phone-camera-auto-start" type="checkbox" ${settings.phoneCameraAutoStart ? 'checked' : ''} /> ${t('phoneSettingsAutoStart')}</label>
           <label>${t('phoneSettingsPort')} <input id="phone-camera-port" type="number" min="${PHONE_CAMERA_MIN_PORT}" max="${PHONE_CAMERA_MAX_PORT}" step="1" inputmode="numeric" value="${settings.phoneCameraPort}" /></label>
           <p id="phone-camera-port-hint" class="hint">${t('phoneSettingsPortHint')}</p>
-          <label>${t('phoneSettingsQuality')} <select id="phone-camera-quality">${quality('phone', t('phoneSettingsQualityPhone'))}${quality('640x480', '640 × 480')}${quality('1280x720', '1280 × 720')}</select></label>
+          <label>${t('phoneSettingsQuality')} <select id="phone-camera-quality">${quality('phone', t('phoneSettingsQualityPhone'))}${phoneCameraQualities.filter((size) => size !== 'phone').map((size) => quality(size, size.replace('x', ' × '))).join('')}</select></label>
           <p class="hint">${t('phoneSettingsQualityHint')}</p>
           <div id="phone-camera-status" class="phone-camera-status" data-state="stopped" role="status" aria-live="polite">
             <p class="phone-camera-state">${t('phoneSettingsStateStopped')}</p>
@@ -1300,7 +1520,66 @@ function phoneCameraSettings(settings: ApplicationSettings, t: Translate): strin
               <button type="button" id="phone-camera-stop" class="secondary" hidden>${t('phoneSettingsStopServer')}</button>
             </div>
           </div>
+        </div>
         </div>`;
+}
+
+/** Settings categories (desktop sidebar). The ids match the `data-settings-pane` panes in the settings markup. */
+const settingsCategories: Array<{ id: string; label: TranslationKey; icon: string; desktopOnly?: boolean }> = [
+  { id: 'general', label: 'settingsCatGeneral', icon: iconPaths.general },
+  { id: 'accessibility', label: 'settingsCatAccessibility', icon: iconPaths.accessibility },
+  { id: 'updates', label: 'settingsCatUpdates', icon: iconPaths.updates },
+  { id: 'privacy', label: 'privacySettings', icon: iconPaths.privacy },
+  { id: 'controls', label: 'controlsHardware', icon: iconPaths.controls },
+  { id: 'phone', label: 'phoneSettingsTitle', icon: iconPaths.phone, desktopOnly: true },
+  { id: 'modules', label: 'officialModules', icon: iconPaths.modules },
+  { id: 'plugins', label: 'plugins', icon: iconPaths.plugins },
+  { id: 'storage', label: 'settingsCatStorage', icon: iconPaths.storage },
+  { id: 'about', label: 'settingsCatAbout', icon: iconPaths.about }
+];
+const settingsCategoryKey = 'vtuber-lite-settings-category';
+
+function settingsNav(t: Translate): string {
+  return settingsCategories.filter((category) => !category.desktopOnly || !isMobileDevice()).map((category) => `<button type="button" role="tab" id="settings-tab-${category.id}" aria-controls="settings-pane-${category.id}" aria-selected="false" tabindex="-1" data-settings-category="${category.id}"><svg viewBox="0 0 24 24" aria-hidden="true">${category.icon}</svg><span>${t(category.label)}</span></button>`).join('');
+}
+function docsPage(page: string, locale: string): string {
+  return `https://vtuber-lithing.happyuky7.com${locale === 'en' ? '' : `/${locale}`}/docs/${page}`;
+}
+function settingsPaneAttributes(id: string, title: string): string {
+  return `id="settings-pane-${id}" data-settings-pane="${id}" data-title="${escapeHtml(title)}" role="tabpanel" aria-labelledby="settings-tab-${id}"`;
+}
+/** Wires the category sidebar: one pane at a time on desktop, the last one remembered. Returns the selector. */
+function bindSettingsNav(root: HTMLElement): (id: string) => void {
+  const tabs = [...root.querySelectorAll<HTMLButtonElement>('#settings-modal [data-settings-category]')];
+  const select = (id: string, focus = false) => {
+    const tab = tabs.find((candidate) => candidate.dataset.settingsCategory === id) ?? tabs[0];
+    if (!tab) return;
+    const active = tab.dataset.settingsCategory!;
+    for (const other of tabs) {
+      const selected = other === tab;
+      other.setAttribute('aria-selected', String(selected));
+      other.tabIndex = selected ? 0 : -1;
+    }
+    root.querySelectorAll<HTMLElement>('#settings-modal [data-settings-pane]').forEach((pane) => pane.classList.toggle('active', pane.dataset.settingsPane === active));
+    const scroller = root.querySelector<HTMLElement>('#settings-modal .settings-columns');
+    if (scroller) scroller.scrollTop = 0;
+    if (focus) tab.focus();
+    try { localStorage.setItem(settingsCategoryKey, active); } catch { /* private mode: not remembered */ }
+  };
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => select(tab.dataset.settingsCategory!));
+    tab.addEventListener('keydown', (event) => {
+      const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 0;
+      const target = step ? tabs[(index + step + tabs.length) % tabs.length] : event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1] : undefined;
+      if (!target) return;
+      event.preventDefault();
+      select(target.dataset.settingsCategory!, true);
+    });
+  });
+  let saved: string | null = null;
+  try { saved = localStorage.getItem(settingsCategoryKey); } catch { /* ignore */ }
+  select(saved ?? 'general');
+  return (id) => select(id);
 }
 function hardwareOption(device: HardwareDevice, t: Translate): string {
   const label = device.deviceType === 'cpu' ? t('cpu') : device.deviceType === 'integratedGpu' ? t('integratedGpu') : t('dedicatedGpu');

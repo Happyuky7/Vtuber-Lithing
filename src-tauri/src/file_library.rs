@@ -51,15 +51,20 @@ pub enum Kind {
     Model,
     Image,
     Background,
+    /// VRM Animation clips (`.vrma`) played on the avatar.
+    Animation,
 }
 
 impl Kind {
+    const ALL: [Kind; 5] = [Kind::Avatar, Kind::Model, Kind::Image, Kind::Background, Kind::Animation];
+
     pub fn parse(text: &str) -> Option<Self> {
         Some(match text {
             "avatar" => Kind::Avatar,
             "model" => Kind::Model,
             "image" => Kind::Image,
             "background" => Kind::Background,
+            "animation" => Kind::Animation,
             _ => return None,
         })
     }
@@ -70,6 +75,7 @@ impl Kind {
             Kind::Model => "model",
             Kind::Image => "image",
             Kind::Background => "background",
+            Kind::Animation => "animation",
         }
     }
 
@@ -79,11 +85,12 @@ impl Kind {
             Kind::Model => "models",
             Kind::Image => "images",
             Kind::Background => "backgrounds",
+            Kind::Animation => "animations",
         }
     }
 
     fn from_folder(folder: &str) -> Option<Self> {
-        [Kind::Avatar, Kind::Model, Kind::Image, Kind::Background].into_iter().find(|kind| kind.folder() == folder)
+        Kind::ALL.into_iter().find(|kind| kind.folder() == folder)
     }
 
     pub fn extensions(self) -> &'static [&'static str] {
@@ -92,6 +99,7 @@ impl Kind {
             Kind::Model => &["glb", "gltf"],
             Kind::Image => &["png", "webp", "jpg", "jpeg", "gif"],
             Kind::Background => &["png", "jpg", "jpeg", "webp"],
+            Kind::Animation => &["vrma"],
         }
     }
 }
@@ -100,7 +108,7 @@ impl Kind {
 fn known_extension(path: &Path) -> bool {
     let Some(extension) = path.extension().and_then(|extension| extension.to_str()) else { return false };
     let extension = extension.to_ascii_lowercase();
-    [Kind::Avatar, Kind::Model, Kind::Image, Kind::Background].iter().any(|kind| kind.extensions().contains(&extension.as_str()))
+    Kind::ALL.iter().any(|kind| kind.extensions().contains(&extension.as_str()))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -671,6 +679,23 @@ pub async fn library_root(app: AppHandle) -> Result<String, String> {
 pub async fn library_remove(app: AppHandle, ids: Vec<String>) -> Result<u64, String> {
     let library = library_dir(&app)?;
     tauri::async_runtime::spawn_blocking(move || remove_items(&library, &ids)).await.map_err(|error| error.to_string())?
+}
+
+/// Opens the system file manager with this library item selected. Only items of the library's
+/// own manifest, by id: the page cannot point the file manager at any other path.
+#[tauri::command]
+pub async fn library_reveal(app: AppHandle, id: String) -> Result<(), String> {
+    let library = library_dir(&app)?;
+    let manifest = read_manifest(&library);
+    let item = manifest.items.iter().find(|item| item.id == id).ok_or("Unknown library item.")?;
+    let path = relative_file(&item.file).map(|file| library.join(file)).filter(|path| path.is_file()).ok_or("The file is missing.")?;
+    #[cfg(desktop)]
+    return tauri_plugin_opener::reveal_item_in_dir(path).map_err(|error| error.to_string());
+    #[cfg(not(desktop))]
+    {
+        let _ = path;
+        Err("unsupported".into())
+    }
 }
 
 #[cfg(test)]

@@ -16,7 +16,8 @@ export interface HandDetectorOptions {
 
 export type HandWorkerRequest =
   | { type: 'init'; wasmPath: string; modelPath: string; delegate: 'GPU' | 'CPU'; options: HandDetectorOptions }
-  | { type: 'detect'; frame: VideoFrame | ImageBitmap; timestamp: number };
+  | { type: 'detect'; frame: VideoFrame | ImageBitmap; timestamp: number }
+  | { type: 'options'; options: HandDetectorOptions };
 
 export type HandWorkerReply =
   | { type: 'ready'; delegate: 'GPU' | 'CPU' }
@@ -35,6 +36,7 @@ let lastTimestamp = -Infinity;
 scope.onmessage = (event) => {
   const message = event.data;
   if (message.type === 'init') void initialize(message);
+  else if (message.type === 'options') void landmarker?.setOptions(message.options).catch(() => undefined);
   else void detectFrame(message.frame, message.timestamp);
 };
 

@@ -20,7 +20,7 @@ import { loadProfiles } from './profiles';
 import { loadSettings, type AppSettings } from './settings';
 import { askConfirm } from './notice';
 
-export type FileKind = 'avatar' | 'model' | 'image' | 'background';
+export type FileKind = 'avatar' | 'model' | 'image' | 'background' | 'animation';
 export type FileStatus = 'ok' | 'missing' | 'unknown';
 
 export const LIBRARY_PREFIX = 'library://';
@@ -175,6 +175,7 @@ export function savedFilePaths(): string[] {
     if (!settings) return;
     add(settings.virtualCameraBackgroundImage);
     for (const accessory of Array.isArray(settings.accessories) ? settings.accessories : []) add(accessory?.path);
+    for (const animation of Array.isArray(settings.vrmAnimations) ? settings.vrmAnimations : []) add(animation?.path);
   };
   for (const profile of loadProfiles()) {
     add(profile.path);

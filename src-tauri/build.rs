@@ -4,8 +4,11 @@ use std::path::{Path, PathBuf};
 fn main() {
     let native = native_tracking();
     match env("CARGO_CFG_TARGET_OS").as_str() {
-        "windows" => stage_native_runtime(native, true),
-        "linux" => stage_native_runtime(native, false),
+        "windows" => stage_native_runtime(native, Platform::Windows),
+        "linux" => stage_native_runtime(native, Platform::Linux),
+        // Only the models (APK assets, see tauri.android.conf.json): ONNX Runtime is linked
+        // into the app's library, and the Tauri CLI adds the libc++_shared.so it needs to jniLibs.
+        "android" => stage_native_runtime(native, Platform::Android),
         _ => {}
     }
     // The native tracking capability lives in its own folder so a build without the
@@ -24,13 +27,20 @@ fn main() {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Platform {
+    Windows,
+    Linux,
+    Android,
+}
+
 fn env(name: &str) -> String {
     std::env::var(name).unwrap_or_default()
 }
 
 /// The `native-tracking` feature on a platform the plugin is built for (see Cargo.toml).
 fn native_tracking() -> bool {
-    std::env::var_os("CARGO_FEATURE_NATIVE_TRACKING").is_some() && matches!(env("CARGO_CFG_TARGET_OS").as_str(), "windows" | "linux")
+    std::env::var_os("CARGO_FEATURE_NATIVE_TRACKING").is_some() && matches!(env("CARGO_CFG_TARGET_OS").as_str(), "windows" | "linux" | "android")
 }
 
 /// Fills `native-runtime/` (git-ignored), which tauri.windows.conf.json and
@@ -42,7 +52,9 @@ fn native_tracking() -> bool {
 /// its licence and notices. tauri-build checks those resources before the `ort` crate
 /// has necessarily downloaded anything, so the folder always holds the notices and the
 /// globs never come up empty; without the feature it holds nothing else.
-fn stage_native_runtime(native: bool, windows: bool) {
+fn stage_native_runtime(native: bool, platform: Platform) {
+    let windows = platform == Platform::Windows;
+    let linux = platform == Platform::Linux;
     let manifest = PathBuf::from(env("CARGO_MANIFEST_DIR"));
     let staged = manifest.join("native-runtime");
     let staged_models = staged.join("models");
@@ -57,7 +69,11 @@ fn stage_native_runtime(native: bool, windows: bool) {
 
     let licences = fs::read_to_string(source_models.join("MODELS.md")).or_else(|_| fs::read_to_string(checkout.join("MODELS.md"))).unwrap_or_else(|_| "MediaPipe face and hand models (Apache-2.0), converted to ONNX.\n".into());
     write_if_changed(&staged_models.join("MODELS.md"), licences.as_bytes());
-    let notice = if windows { format!("{NOTICE}{NOTICE_DIRECTML}") } else { format!("{NOTICE}{NOTICE_LINUX}") };
+    let notice = match platform {
+        Platform::Windows => format!("{NOTICE}{NOTICE_DIRECTML}"),
+        Platform::Linux => format!("{NOTICE}{NOTICE_LINUX}"),
+        Platform::Android => format!("{NOTICE}{NOTICE_ANDROID}"),
+    };
     write_if_changed(&staged.join("THIRD-PARTY-NATIVE-TRACKING.txt"), notice.as_bytes());
 
     let mut wanted_models = Vec::new();
@@ -106,7 +122,7 @@ fn stage_native_runtime(native: bool, windows: bool) {
     let mut runtime_found = false;
     for (source_name, staged_name) in ONNXRUNTIME_FILES {
         let target = staged.join(staged_name);
-        let source = source_runtime.as_ref().map(|dir| dir.join(source_name)).filter(|path| native && !windows && is_real_file(path));
+        let source = source_runtime.as_ref().map(|dir| dir.join(source_name)).filter(|path| native && linux && is_real_file(path));
         match source {
             Some(source) => {
                 copy_if_changed(&source, &target);
@@ -117,7 +133,7 @@ fn stage_native_runtime(native: bool, windows: bool) {
             }
         }
     }
-    if native && !windows && !runtime_found {
+    if native && linux && !runtime_found {
         println!("cargo:warning=native tracking: no libonnxruntime.so in LITHING_ONNXRUNTIME_DIR (see Dockerfile.linux); the packages would need the system's ONNX Runtime, else the app falls back to the web tracker");
     }
 }
@@ -176,6 +192,9 @@ const NOTICE: &str = "Native face and hand tracking (Beta) in Vtuber-Lithing use
 
 const NOTICE_LINUX: &str = "  On Linux it is Microsoft's libonnxruntime.so (NuGet package Microsoft.ML.OnnxRuntime),\n\
   loaded at run time; see ONNXRUNTIME-LICENSE.txt and ONNXRUNTIME-THIRD-PARTY-NOTICES.txt.\n";
+
+const NOTICE_ANDROID: &str = "  On Android it is the build the `ort` crate downloads (pyke.io, with NNAPI), linked into the\n\
+  app's library, with the Android NDK's C++ runtime (libc++_shared.so, Apache-2.0 with LLVM exception).\n";
 
 const NOTICE_DIRECTML: &str = "* DirectML (DirectML.dll) by Microsoft, redistributed under the DirectML license\n\
   (https://www.nuget.org/packages/Microsoft.AI.DirectML).\n";

@@ -7,6 +7,10 @@
 //   pnpm release:build --manual         no keys: the app only announces new versions and opens
 //                                       the download page
 //
+// A pre-release (a version like 1.1.0-beta.1 in tauri.conf.json, Cargo.toml and package.json)
+// goes to the Beta channel: release:collect writes beta.json instead of latest.json. On Windows
+// only the NSIS installer is built for it: an MSI version has no room for "-beta.1".
+//
 // then   pnpm release:collect
 //
 // Self-update needs the updater keys in ../vtuber-lithing-keys (updater-primary.key,
@@ -23,6 +27,11 @@ const selfUpdate = !args.includes('--manual');
 const emergency = args.includes('--emergency');
 const env = { ...process.env, VTL_OFFICIAL_BUILD: '1' };
 const extra = [];
+const { version } = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));
+if (version.includes('-')) {
+  console.log(`Pre-release ${version}: Beta channel (beta.json).`);
+  if (process.platform === 'win32' && !args.includes('--bundles')) extra.push('--bundles', 'nsis');
+}
 
 if (selfUpdate) {
   const which = emergency ? 'emergency' : 'primary';

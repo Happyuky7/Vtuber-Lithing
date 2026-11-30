@@ -85,7 +85,9 @@ for (const target of targets) {
 // latest.json: installed apps read it only from the update server
 // (updater.vtuber-lithing.happyuky7.com, src-tauri/src/app_updates.rs). Publish the GitHub
 // release with the installers first, then commit this file as updater/latest.json of the website
-// repository and git pull on the VPS. Never for a pre-release.
+// repository and git pull on the VPS. A pre-release (1.1.0-beta.1) writes beta.json instead, read
+// only by apps on the Beta channel: publish its GitHub release as a pre-release and commit the file
+// as updater/beta.json; latest.json stays on the last stable release.
 // With manual updates (no .sig files) it only carries the version and notes: the app announces
 // the new version and opens the download page.
 {
@@ -95,9 +97,10 @@ for (const target of targets) {
   // manual: the app only announces this version and opens the download page. Set by --manual, or
   // by itself when nothing is signed (so a release built without the keys can never be half-installed).
   const manual = process.argv.includes('--manual') || !Object.keys(platforms).length;
-  writeFileSync(join(outDir, 'latest.json'), `${JSON.stringify({ version, notes, pub_date: new Date().toISOString(), manual, platforms }, null, 2)}\n`);
-  if (manual) console.log('  manual   latest.json: installed apps will show the notice and open the download page');
-  console.log(`  ok       latest.json (${Object.keys(platforms).join(', ')}): after the GitHub release, commit it as updater/latest.json in the website repository (git pull on the VPS)`);
+  const manifest = version.includes('-') ? 'beta.json' : 'latest.json';
+  writeFileSync(join(outDir, manifest), `${JSON.stringify({ version, notes, pub_date: new Date().toISOString(), manual, platforms }, null, 2)}\n`);
+  if (manual) console.log(`  manual   ${manifest}: installed apps will show the notice and open the download page`);
+  console.log(`  ok       ${manifest} (${Object.keys(platforms).join(', ')}): after the GitHub release${manifest === 'beta.json' ? ' (as a pre-release)' : ''}, commit it as updater/${manifest} in the website repository (git pull on the VPS)`);
 }
 
 writeFileSync(join(outDir, 'SHA256SUMS.txt'), `${sums.join('\n')}\n`);

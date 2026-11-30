@@ -18,6 +18,7 @@ export type LightProcessing = 'none' | 'low' | 'high';
 export type DetectionWorkerRequest =
   | { type: 'init'; wasmPath: string; faceModelPath: string; handModelPath: string; delegate: 'GPU' | 'CPU'; faceOptions: FaceDetectorOptions; handOptions: HandDetectorOptions }
   | { type: 'faceOptions'; options: FaceDetectorOptions }
+  | { type: 'handOptions'; options: HandDetectorOptions }
   | { type: 'hands'; enabled: boolean; delegate: 'GPU' | 'CPU' }
   | { type: 'detect'; frame: ImageBitmap; timestamp: number; face: boolean; hands: boolean; light: LightProcessing; delegate: 'GPU' | 'CPU'; probe?: boolean };
 
@@ -78,6 +79,9 @@ scope.onmessage = (event) => {
   else if (message.type === 'faceOptions') {
     faceOptions = message.options;
     for (const landmarker of Object.values(faces)) void landmarker?.setOptions(message.options).catch(() => undefined);
+  } else if (message.type === 'handOptions') {
+    if (init) init.handOptions = message.options;
+    for (const landmarker of Object.values(hands)) void landmarker?.setOptions(message.options).catch(() => undefined);
   } else if (message.type === 'hands') {
     handsWanted = message.enabled;
     if (message.enabled && init) void loadHands(message.delegate).then((ready) => { if (ready) scope.postMessage({ type: 'handsReady', delegate: ready }); });
@@ -188,9 +192,14 @@ function detect(message: Extract<DetectionWorkerRequest, { type: 'detect' }>): v
     if (hand && fresh(hand[0], timestamp)) {
       // The camera frame as it is: the face's light filter (blur, desaturation) only costs hands detail.
       const start = performance.now();
-      const result = hand[0].detectForVideo(frame, timestamp);
+      // A hand detection that throws must not take this frame's face with it.
+      try {
+        const result = hand[0].detectForVideo(frame, timestamp);
+        reply.hands = { landmarks: result.landmarks, worldLandmarks: result.worldLandmarks, handedness: result.handedness };
+      } catch (error) {
+        console.warn('Hand detection failed in the detection worker.', error);
+      }
       reply.handMs = performance.now() - start;
-      reply.hands = { landmarks: result.landmarks, worldLandmarks: result.worldLandmarks, handedness: result.handedness };
     }
     scope.postMessage(reply);
   } catch {

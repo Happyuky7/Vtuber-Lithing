@@ -1,4 +1,5 @@
 import './mobile.css';
+import './mobile-native.css';
 import type { Translate } from '../locales';
 import type { AppSettings } from '../app/settings';
 import { askConfirm, showMessage } from '../app/notice';
@@ -7,7 +8,11 @@ import { createMobileShell, type MobileShell } from './mobile-shell';
 import { installTouchControls, type TouchControls } from './touch-controls';
 import { applyMobileSettings, tagRows } from './mobile-settings';
 import { applyMobileTutorial } from './mobile-tutorial';
-import { applyMobileHome } from './mobile-home';
+import { applyMobileHome, installHomeNav } from './mobile-home';
+import { installGlyphIcons } from './mobile-icons';
+import { installHaptics } from './haptics';
+import { installNativeFeel } from './native-feel';
+import { installRangeTouch } from './range-touch';
 import { installPhoneCameraPage, type PhoneCameraPage } from './phone-camera-page';
 import { installPhoneCameraSettings } from './phone-camera-settings';
 import { initialMobilePreset, isMobilePreset, mobilePresetOrder } from './mobile-presets';
@@ -49,6 +54,19 @@ function installMobilePresets(root: HTMLElement, settings: AppSettings, t: Trans
 
   if (!isMobilePreset(settings.performancePreset) && settings.performancePreset !== 'custom') {
     selects[0].dispatchEvent(new Event('change', { bubbles: true }));
+  }
+}
+
+/**
+ * Render frame-rate caps of 144, 165 and 240 FPS are for PC monitors; a phone panel
+ * refreshes at 120 Hz at most. A higher cap already saved stays listed so the select
+ * still shows what is in effect.
+ */
+function pruneDesktopFrameRates(root: HTMLElement): void {
+  for (const select of root.querySelectorAll<HTMLSelectElement>('#fps-limit, #home-fps-limit')) {
+    for (const option of [...select.options]) {
+      if (Number(option.value) > 120 && option.value !== select.value) option.remove();
+    }
   }
 }
 
@@ -130,19 +148,26 @@ export function initMobileLayer(root: HTMLElement, settings: AppSettings, t: Tra
   let phoneCamera: PhoneCameraPage | undefined;
   let phoneCameraSettings: (() => void) | undefined;
   let removeBackButton: (() => void) | undefined;
+  const extras: Array<() => void> = [];
   try {
+    extras.push(installNativeFeel());
+    extras.push(installRangeTouch());
     applyMobileSettings(root, t);
     applyMobileTutorial(root, t);
-    applyMobileHome(root, t);
+    applyMobileHome(root);
     phoneCamera = installPhoneCameraPage(root, t);
     const openPhoneCamera = phoneCamera ? () => phoneCamera?.show() : undefined;
     if (openPhoneCamera) phoneCameraSettings = installPhoneCameraSettings(root, t, openPhoneCamera);
     tagRows(root.querySelector<HTMLElement>('.sidebar') ?? root);
     installMobilePresets(root, settings, t);
+    pruneDesktopFrameRates(root);
     touch = installTouchControls(root, t);
     shell = createMobileShell(root, t, touch, openPhoneCamera);
     const shellRef = shell;
     removeBackButton = installBackButton(root, { menuCloser: () => shellRef.menuCloser(), sheetCloser: () => shellRef.sheetCloser() });
+    extras.push(installHomeNav(root, t, { openPhoneCamera }));
+    extras.push(installGlyphIcons());
+    extras.push(installHaptics());
     void installStorageSection(root, t);
     void startBackups();
   } catch (error) {
@@ -150,5 +175,5 @@ export function initMobileLayer(root: HTMLElement, settings: AppSettings, t: Tra
     console.error('[mobile] shell failed to initialise', error);
   }
 
-  return { dispose: () => { removeBackButton?.(); phoneCameraSettings?.(); phoneCamera?.dispose(); touch?.dispose(); shell?.dispose(); } };
+  return { dispose: () => { for (const dispose of extras.splice(0)) dispose(); removeBackButton?.(); phoneCameraSettings?.(); phoneCamera?.dispose(); touch?.dispose(); shell?.dispose(); } };
 }

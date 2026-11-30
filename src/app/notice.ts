@@ -1,6 +1,44 @@
 import type { Translate, TranslationKey } from '../locales';
 
 /**
+ * Purely informational modals close on Escape and on a click on the backdrop — one that both
+ * starts and ends there, so dragging a text selection out of the dialog does not close it.
+ * Returns a function that removes the listeners.
+ */
+export function dismissible(modal: HTMLElement, close: () => void): () => void {
+  let downOnBackdrop = false;
+  const onDown = (event: PointerEvent) => { downOnBackdrop = event.target === modal; };
+  const onClick = (event: MouseEvent) => { if (downOnBackdrop && event.target === modal) close(); downOnBackdrop = false; };
+  const onKey = (event: KeyboardEvent) => {
+    // Only the top-most modal answers.
+    if (event.key !== 'Escape' || [...document.querySelectorAll('.notice-modal')].pop() !== modal) return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  };
+  modal.addEventListener('pointerdown', onDown);
+  modal.addEventListener('click', onClick);
+  document.addEventListener('keydown', onKey, true);
+  return () => document.removeEventListener('keydown', onKey, true);
+}
+
+/**
+ * Dialogs that ask for a decision or hold input ignore a click outside; the dialog gives a
+ * short nudge so the click is not silently lost.
+ */
+export function nudgeOnBackdrop(modal: HTMLElement): void {
+  let downOnBackdrop = false;
+  modal.addEventListener('pointerdown', (event) => { downOnBackdrop = event.target === modal; });
+  modal.addEventListener('click', (event) => {
+    if (!downOnBackdrop || event.target !== modal) return;
+    const dialog = modal.firstElementChild as HTMLElement | null;
+    dialog?.classList.remove('nudge');
+    void dialog?.offsetWidth;
+    dialog?.classList.add('nudge');
+  });
+}
+
+/**
  * A one-shot informational dialog, for explaining why something is unavailable
  * rather than leaving a dead control with no feedback.
  */
@@ -16,7 +54,8 @@ export function showNotice(t: Translate, title: TranslationKey, body: Translatio
     </div>`;
   document.body.append(modal);
 
-  const close = () => modal.remove();
+  const close = () => { release(); modal.remove(); };
+  const release = dismissible(modal, close);
   modal.querySelector<HTMLButtonElement>('.notice-close')?.addEventListener('click', close);
   if (link) {
     modal.querySelector<HTMLAnchorElement>('.notice-link')?.addEventListener('click', (event) => {
@@ -44,6 +83,7 @@ export function askConfirm(t: Translate, message: string, confirmLabel: string, 
     modal.querySelector('.notice-message')!.textContent = message;
     modal.querySelector('.notice-confirm')!.textContent = confirmLabel;
     document.body.append(modal);
+    nudgeOnBackdrop(modal);
     const finish = (answer: boolean) => {
       document.removeEventListener('keydown', onKey, true);
       modal.remove();
@@ -70,7 +110,9 @@ export function showMessage(t: Translate, message: string): Promise<void> {
     modal.querySelector('.notice-message')!.textContent = message;
     document.body.append(modal);
     const button = modal.querySelector<HTMLButtonElement>('.notice-close')!;
-    button.addEventListener('click', () => { modal.remove(); resolve(); });
+    const close = () => { release(); modal.remove(); resolve(); };
+    const release = dismissible(modal, close);
+    button.addEventListener('click', close);
     button.focus();
   });
 }
@@ -94,6 +136,7 @@ export function askText(t: Translate, message: string, initial: string, confirmL
     const input = modal.querySelector<HTMLInputElement>('.notice-input')!;
     input.value = initial;
     document.body.append(modal);
+    nudgeOnBackdrop(modal);
     const finish = (answer: string | undefined) => {
       document.removeEventListener('keydown', onKey, true);
       modal.remove();

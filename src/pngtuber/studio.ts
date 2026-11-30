@@ -55,7 +55,7 @@ export function openPngTuberStudio(input: StudioInput): Promise<StudioResult | u
     section.innerHTML = `
       <div class="png-studio-shell">
         <header class="png-studio-bar">
-          <button type="button" class="png-close" aria-label="${t('close')}">‹</button>
+          <button type="button" class="png-close" aria-label="${t('close')}" title="${t('close')}">‹</button>
           <span class="brand-dot"></span>
           <div>
             <strong>${t('pngStudioTitle')}</strong>
