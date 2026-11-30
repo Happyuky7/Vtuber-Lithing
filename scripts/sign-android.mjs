@@ -51,7 +51,9 @@ if (process.argv.includes('--updater')) {
   const passwordFile = join(keys, 'updater-primary.password');
   const env = { ...process.env };
   if (!env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD && existsSync(passwordFile)) env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = readFileSync(passwordFile, 'utf8').trim();
-  run(process.execPath, [join(root, 'node_modules', '@tauri-apps', 'cli', 'tauri.js'), 'signer', 'sign', '-f', updaterKey, signed], env);
+  // The apps require the version inside the signed comment (requireSignedVersion in tauri.conf.json).
+  const { version } = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));
+  run(process.execPath, [join(root, 'node_modules', '@tauri-apps', 'cli', 'tauri.js'), 'signer', 'sign', '--app-version', version, '-f', updaterKey, signed], env);
   // collect-release.mjs pairs app-*-release.apk with app-*-release.apk.sig.
   console.log(`Updater signature: ${signed}.sig`);
 }

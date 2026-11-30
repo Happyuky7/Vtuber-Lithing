@@ -37,7 +37,7 @@ import type { HandGesture } from './app/hand-pose';
 import { SDK_VERSION } from './sdk/version';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { translator, type TranslationKey } from './locales';
-import { checkForUpdate, installUpdate, officialDownloadPage, showUpdateDialog, showUpdateNotice, updateCheckInterval, UpdateProblem } from './app/update-checker';
+import { checkForUpdate, compareVersions, installUpdate, officialDownloadPage, showUpdateDialog, showUpdateNotice, updateCheckInterval, UpdateProblem } from './app/update-checker';
 import { checkExtensionUpdates } from './app/extension-updates';
 import { askHardwareSurvey, HARDWARE_SURVEY_POLICY_URL, hardwareHash, hardwareSurveyAvailable, hardwareSurveyDue, hardwareSurveyPreview, sendHardwareSurvey, showHardwareSurveyPreview } from './app/hardware-survey';
 import { APP_VERSION, APP_VERSION_LABEL } from './app/version';
@@ -304,8 +304,12 @@ void hardwareSurveyReady.then((available) => {
   ui.setHardwareSurveyAvailable(available);
   if (available) void startHardwareSurvey();
 });
-// Leave startup to finish before reaching out to GitHub.
-if (applicationSettings.checkForUpdates && Date.now() - applicationSettings.lastUpdateCheck > updateCheckInterval) window.setTimeout(() => void runUpdateCheck(false), 5000);
+// Leave startup to finish before reaching out to GitHub. Every 12 hours, or at once when the
+// last check found a newer version that is still not installed (left with "Remind me later" or
+// the dialog closed): it is offered again at the next start instead of 12 hours later.
+const pendingUpdate = applicationSettings.pendingUpdateVersion;
+const updatePending = Boolean(pendingUpdate) && compareVersions(pendingUpdate, APP_VERSION) > 0 && pendingUpdate !== applicationSettings.skippedUpdateVersion;
+if (applicationSettings.checkForUpdates && (updatePending || Date.now() - applicationSettings.lastUpdateCheck > updateCheckInterval)) window.setTimeout(() => void runUpdateCheck(false), 5000);
 // PNGTuber first: it injects a sidebar panel, and the mobile layer tags the
 // sidebar's rows for touch as it initialises.
 let pngTuber: PngTuberModule | undefined = initPngTuber(root, pngTuberDeps());
@@ -2284,7 +2288,7 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
   void checkExtensionUpdates(loadExtensions()).then((updates) => ui.setExtensionUpdates(updates)).catch(() => undefined);
   try {
     const update = await checkForUpdate(APP_VERSION, applicationSettings.updateChannel);
-    applicationSettings = { ...applicationSettings, lastUpdateCheck: Date.now() };
+    applicationSettings = { ...applicationSettings, lastUpdateCheck: Date.now(), pendingUpdateVersion: update?.version ?? '' };
     saveApplicationSettings(applicationSettings);
     if (!update) {
       if (manual) ui.setUpdateStatus(`${t('upToDate')} · ${APP_VERSION_LABEL}`);

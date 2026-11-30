@@ -37,6 +37,8 @@ export interface ApplicationSettings {
   lastUpdateCheck: number;
   /** A release the user chose to skip; it is not announced again. */
   skippedUpdateVersion: string;
+  /** A newer version the last check found and that is not installed yet ('' when none): asked about again at the next start. */
+  pendingUpdateVersion: string;
   /** Offer the Android app as a tracking camera over the LAN. Off hides it and never starts the server. */
   phoneCameraEnabled: boolean;
   /** First port the phone link server tries; the next nine are fallbacks when it is busy. */
@@ -121,6 +123,7 @@ export const defaultApplicationSettings: ApplicationSettings = {
   updateChannel: 'stable',
   lastUpdateCheck: 0,
   skippedUpdateVersion: '',
+  pendingUpdateVersion: '',
   phoneCameraEnabled: true,
   phoneCameraPort: PHONE_CAMERA_DEFAULT_PORT,
   phoneCameraAutoStart: true,
