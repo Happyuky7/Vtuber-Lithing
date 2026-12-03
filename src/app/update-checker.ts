@@ -19,6 +19,8 @@ export interface UpdateInfo {
   notes: string;
   /** True when this build installs it itself (official desktop releases). */
   installable?: boolean;
+  /** Older than this build: a beta on the Stable channel going back to the latest stable release. */
+  downgrade?: boolean;
 }
 
 /**
@@ -27,7 +29,7 @@ export interface UpdateInfo {
  * was installed), `unreachable` (the update server did not answer, no pause published).
  */
 export class UpdateProblem extends Error {
-  constructor(readonly code: 'paused' | 'verification' | 'unreachable' | 'permission' | 'other', detail: string) {
+  constructor(readonly code: 'paused' | 'verification' | 'unreachable' | 'permission' | 'downgrade' | 'other', detail: string) {
     super(detail);
   }
 }
@@ -35,7 +37,7 @@ export class UpdateProblem extends Error {
 function problem(error: unknown): UpdateProblem {
   const text = String(error);
   const code = text.slice(0, text.indexOf(':'));
-  return new UpdateProblem(code === 'paused' || code === 'verification' || code === 'unreachable' || code === 'permission' ? code : 'other', text);
+  return new UpdateProblem(code === 'paused' || code === 'verification' || code === 'unreachable' || code === 'permission' || code === 'downgrade' ? code : 'other', text);
 }
 
 /**
@@ -52,9 +54,9 @@ function problem(error: unknown): UpdateProblem {
  */
 export async function checkForUpdate(currentVersion: string, channel: UpdateChannel = 'stable'): Promise<UpdateInfo | undefined> {
   try {
-    const update = await invoke<{ version: string; notes: string } | null>('update_check', { channel });
+    const update = await invoke<{ version: string; notes: string; downgrade?: boolean } | null>('update_check', { channel });
     if (!update) return undefined;
-    return { version: update.version, url: `${releasesPage}/tag/v${update.version}`, notes: update.notes, installable: true };
+    return { version: update.version, url: `${releasesPage}/tag/v${update.version}`, notes: update.notes, installable: true, downgrade: Boolean(update.downgrade) };
   } catch (error) {
     // `manual`: this release is installed from the download page (latest.json says so, or it
     // has no signed installer for this platform). Same as a build that cannot install: announce it.
@@ -95,7 +97,10 @@ async function announceOnly(currentVersion: string, channel: UpdateChannel): Pro
     const [stable, beta] = await Promise.all([read(updateManifest), channel === 'beta' ? read(betaManifest).catch(() => undefined) : undefined]);
     const release = beta && (!stable || compareVersions(beta.version, stable.version) > 0) ? beta : stable;
     if (!release) return undefined;
-    return compareVersions(release.version, currentVersion) > 0 ? { ...release, url: officialDownloadPage } : undefined;
+    if (compareVersions(release.version, currentVersion) > 0) return { ...release, url: officialDownloadPage };
+    // A beta on the Stable channel is offered the latest stable release even when it is older.
+    const backToStable = channel === 'stable' && currentVersion.includes('-') && !release.version.includes('-') && compareVersions(release.version, currentVersion) !== 0;
+    return backToStable ? { ...release, url: officialDownloadPage, downgrade: true } : undefined;
   } catch (error) {
     throw error instanceof UpdateProblem ? error : new UpdateProblem('unreachable', String(error));
   } finally {
@@ -173,9 +178,9 @@ export function showUpdateDialog(t: Translate, currentVersion: string, update: U
   const dialog = document.createElement('div');
   dialog.className = 'notice-dialog';
   const title = document.createElement('h1');
-  title.textContent = t('updateAvailableTitle');
+  title.textContent = t(update.downgrade ? 'updateBackToStableTitle' : 'updateAvailableTitle');
   const body = document.createElement('p');
-  body.textContent = t('updateAvailableBody').replace('{version}', update.version).replace('{current}', currentVersion);
+  body.textContent = t(update.downgrade ? 'updateBackToStableBody' : 'updateAvailableBody').replace(/\{version\}/g, update.version).replace(/\{current\}/g, currentVersion);
   dialog.append(title, body);
   // Release notes come from GitHub; render them as plain text only.
   const notes = update.notes.trim();
@@ -197,7 +202,7 @@ export function showUpdateDialog(t: Translate, currentVersion: string, update: U
   };
   buttons.append(
     actions.install
-      ? button(t('installUpdate'), 'primary', actions.install)
+      ? button(update.downgrade ? t('installStableVersion').replace('{version}', update.version) : t('installUpdate'), 'primary', actions.install)
       : button(t('downloadUpdate'), 'primary', actions.download),
     button(t('skipUpdate'), 'secondary', actions.skip),
     button(t('remindLater'), 'secondary', () => undefined)
