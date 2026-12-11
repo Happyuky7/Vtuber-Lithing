@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.1.1
+
+- Updates: leaving the Beta channel really goes back. On a beta with the channel set to **Stable**, **Check for updates** offers the latest stable version even when it is older ("Back to the stable version"), and installs it keeping your avatars and settings. Android cannot install an older version over the app: there the app says so and stays on the beta until the next stable release. On the Beta channel nothing changes: you get the newer of the latest beta and the latest stable.
+- Updates: when the app has found a newer version that is not installed yet (left with **Remind me later**, or the dialog just closed), it offers it again at the next start instead of waiting up to 12 hours for the next automatic check. A skipped version stays skipped.
+- Security: the `zip` library is 9.9.0 (Dependabot: zip cloaking, symlink and AES alerts), and the updater no longer pulls in the old zip 4 it only needed for v1-style update bundles.
+
+## 1.1.1-beta.2
+
+Pre-release on the **Beta** update channel, to try going back from a beta to the stable version.
+
+- Updates: leaving the Beta channel really goes back. On a beta with the channel set to **Stable**, **Check for updates** offers the latest stable version even when it is older ("Back to the stable version"), and installs it keeping your avatars and settings. Android cannot install an older version over the app: there the app says so and stays on the beta until the next stable release. On the Beta channel nothing changes: you get the newer of the latest beta and the latest stable.
+
+## 1.1.1-beta.1
+
+Pre-release on the **Beta** update channel, to try the Beta channel itself.
+
+- Updates: when the app has found a newer version that is not installed yet (left with **Remind me later**, or the dialog just closed), it offers it again at the next start instead of waiting up to 12 hours for the next automatic check. A skipped version stays skipped.
+- Security: the `zip` library is 9.9.0 (Dependabot: zip cloaking, symlink and AES alerts), and the updater no longer pulls in the old zip 4 it only needed for v1-style update bundles.
+
 ## 1.1.0
 
 ### New

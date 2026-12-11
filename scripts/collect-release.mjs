@@ -71,7 +71,12 @@ for (const target of targets) {
   sums.push(`${hash}  ${target.out}`);
   console.log(`  ok       ${target.out}  ←  ${candidates[0]}`);
   const signature = `${candidates[0]}.sig`;
-  if (target.updater && existsSync(signature) && statSync(signature).mtimeMs >= statSync(candidates[0]).mtimeMs) {
+  // The apps require the version inside the signed comment (requireSignedVersion): a signature
+  // without `version:<version>` makes every installed app refuse the update as unverified.
+  const signedFor = existsSync(signature) ? Buffer.from(readFileSync(signature, 'utf8').trim(), 'base64').toString('utf8').match(/\tversion:([^\t\r\n]+)/)?.[1] : undefined;
+  if (target.updater && existsSync(signature) && signedFor !== version) {
+    console.log(`  BAD .sig  ${target.out}: signed for ${signedFor ?? 'no version'}, not ${version}; re-sign with \`pnpm tauri signer sign --app-version ${version}\`. Left out of latest.json.`);
+  } else if (target.updater && existsSync(signature) && statSync(signature).mtimeMs >= statSync(candidates[0]).mtimeMs) {
     copyFileSync(signature, `${destination}.sig`);
     platforms[target.updater] = {
       signature: readFileSync(signature, 'utf8').trim(),

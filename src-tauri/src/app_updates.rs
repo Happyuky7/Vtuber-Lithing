@@ -174,6 +174,26 @@ mod trust {
         pub notes: String,
         /// "emergency" after the primary key was revoked.
         pub key: &'static str,
+        /// The release is older than this build: a beta going back to the latest stable release.
+        pub downgrade: bool,
+    }
+
+    /// Whether `target` (the channel's release) is offered to a build at `current`, and if it is a
+    /// step back. A newer release always is. On the Stable channel a pre-release build is also
+    /// offered the latest stable release even when it is older (1.1.1-beta.1 back to 1.1.0), so
+    /// leaving the Beta channel really goes back to stable. `None`: up to date.
+    pub fn offer(target: &str, current: &str, beta_channel: bool) -> Option<bool> {
+        if newer(target, current) {
+            Some(false)
+        } else if !beta_channel && is_prerelease(current) && !is_prerelease(target) && compare(target, current) != std::cmp::Ordering::Equal {
+            Some(true)
+        } else {
+            None
+        }
+    }
+
+    pub fn is_prerelease(version: &str) -> bool {
+        version.trim().split('+').next().unwrap_or("").contains('-')
     }
 
     /// Semantic-version order of two releases (`1.1.0` > `1.1.0-beta.10` > `1.1.0-beta.2`);
@@ -274,6 +294,8 @@ mod desktop {
         let key = if revoked { EMERGENCY_KEY } else { PRIMARY_KEY };
         let updater = app
             .updater_builder()
+            // Tauri's default only takes newer releases; a beta on the Stable channel may go back.
+            .version_comparator(move |current, remote| trust::offer(&remote.version.to_string(), &current.to_string(), beta).is_some())
             .pubkey(key.trim())
             .endpoints(vec![endpoint.parse().map_err(|error| format!("unsupported: {error}"))?])
             .map_err(|error| format!("unsupported: {error}"))?
@@ -285,6 +307,7 @@ mod desktop {
             version: update.version.clone(),
             notes: update.body.clone().unwrap_or_default(),
             key: if revoked { "emergency" } else { "primary" },
+            downgrade: trust::offer(&update.version, &current, beta) == Some(true),
         });
         *pending.0.lock().map_err(|error| error.to_string())? = update;
         Ok(summary)
@@ -394,14 +417,21 @@ mod android {
         }
         let manifest: Manifest = serde_json::from_str(&manifest).map_err(|error| format!("unreachable: {error}"))?;
         let asset = manifest.platforms.get(PLATFORM);
-        if !trust::newer(&manifest.version, env!("CARGO_PKG_VERSION")) || asset.is_none() {
+        let offer = trust::offer(&manifest.version, env!("CARGO_PKG_VERSION"), beta);
+        if offer.is_none() || asset.is_none() {
             *pending.0.lock().map_err(|error| error.to_string())? = None;
             return Ok(None);
+        }
+        // Android refuses an APK with a lower version code over an installed app: going back to
+        // stable from a beta needs an uninstall, so it is only explained, never attempted.
+        if offer == Some(true) {
+            *pending.0.lock().map_err(|error| error.to_string())? = None;
+            return Err(format!("downgrade: {} needs the app uninstalled first on Android", manifest.version));
         }
         let asset = asset.unwrap();
         let key = if revoked { "emergency" } else { "primary" };
         *pending.0.lock().map_err(|error| error.to_string())? = Some(Candidate { url: asset.url.clone(), signature: asset.signature.clone(), key });
-        Ok(Some(UpdateSummary { version: manifest.version, notes: manifest.notes, key }))
+        Ok(Some(UpdateSummary { version: manifest.version, notes: manifest.notes, key, downgrade: false }))
     }
 
     /// Downloads the APK into the cache, checks its signature, then opens the system installer.
@@ -481,7 +511,7 @@ pub async fn update_install() -> Result<(), String> {
 
 #[cfg(all(test, desktop))]
 mod tests {
-    use super::trust::{newer, pick_channel, verify_notice, PAUSE_MESSAGE};
+    use super::trust::{newer, offer, pick_channel, verify_notice, PAUSE_MESSAGE};
 
     #[test]
     fn a_notice_needs_a_real_signature() {
@@ -531,6 +561,20 @@ mod tests {
         assert!(newer("1.1.0-rc.1", "1.1.0-beta.3"));
         assert!(!newer("1.1.0-beta.1", "1.1.0"));
         assert!(!newer("1.0.0+build.5", "1.0.0"));
+    }
+
+    #[test]
+    fn a_beta_on_the_stable_channel_goes_back_to_stable() {
+        // Stable channel, on a beta: the latest stable is offered even when older.
+        assert_eq!(offer("1.1.0", "1.1.1-beta.1", false), Some(true));
+        // ...and the stable release that follows it as a normal update.
+        assert_eq!(offer("1.1.1", "1.1.1-beta.1", false), Some(false));
+        // Beta channel: never a step back.
+        assert_eq!(offer("1.1.0", "1.1.1-beta.1", true), None);
+        assert_eq!(offer("1.1.1-beta.2", "1.1.1-beta.1", true), Some(false));
+        // A stable build never goes back.
+        assert_eq!(offer("1.0.0", "1.1.0", false), None);
+        assert_eq!(offer("1.1.0", "1.1.0", false), None);
     }
 
     #[test]

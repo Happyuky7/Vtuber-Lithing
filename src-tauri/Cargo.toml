@@ -1,6 +1,6 @@
 [package]
 name = "vtuber-lithing"
-version = "1.1.0"
+version = "1.1.1"
 description = "Lightweight 3D VTuber tracking application"
 authors = ["Happyuky7"]
 edition = "2021"
@@ -51,7 +51,9 @@ getrandom = "0.4"
 # Global hotkeys for extensions (api.hotkeys). 2.4 requires tauri 2.12.
 tauri-plugin-global-shortcut = "~2.3.2"
 # Self-update (app_updates.rs). 2.13 requires tauri 2.12.
-tauri-plugin-updater = "~2.12"
+# No "zip" feature: it only unpacks the old v1 .zip/.tar.gz update bundles (and pulled in zip 4,
+# flagged by Dependabot); releases ship the NSIS installer and the AppImage themselves.
+tauri-plugin-updater = { version = "~2.12", default-features = false, features = ["rustls-tls", "system-proxy"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Memory", "Win32_Security"] }
