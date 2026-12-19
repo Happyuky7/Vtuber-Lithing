@@ -6,12 +6,14 @@
  * They live with the app-wide settings (this machine, every avatar), not in an
  * avatar profile: the eyes behind glasses at night are the same whichever
  * avatar is open. Nothing that shapes the avatar's motion (intensities, ranges,
- * mapping) is included.
+ * mapping) is included; the hand calibration is, because it measures the user
+ * and the camera (where the wrists sit in a reference pose), not the avatar.
  */
 import type { Translate } from '../locales';
 import { defaultSettings, type AppSettings } from './settings';
 import { normalizeEyeCalibration, type EyeCalibration } from './eye-openness';
 import { normalizeGazeCalibration, type GazeCalibration } from './gaze';
+import { normalizeHandCalibration, type HandCalibration } from './hand-calibration';
 import { defaultCheekCalibration, defaultTongueCalibration } from './perfect-sync';
 
 /** Bumped when CalibrationData changes shape; normalizeCalibrationData migrates older entries. */
@@ -32,6 +34,8 @@ export interface CalibrationData {
   /** Calibrate pupils and Automatic pupils. */
   gazeCalibration: GazeCalibration | null;
   gazeAuto: boolean;
+  /** Calibrate hands (experimental): the user's reach and the camera's view of it. */
+  handCalibration: HandCalibration | null;
   eyeOpenness: number;
   glassesTrackingMode: boolean;
   lowLightMode: boolean;
@@ -54,7 +58,7 @@ export interface CalibrationProfile {
 }
 
 /** Settings a calibration profile writes; a patch touching one may change whether the active profile still matches. */
-export const CALIBRATION_SETTING_KEYS: ReadonlyArray<keyof AppSettings> = ['eyeCalibration', 'gazeCalibration', 'gazeAuto', 'eyeOpenness', 'glassesTrackingMode', 'lowLightMode', 'highLightMode', 'trackingStability', 'keepCameraFrameRate', 'perfectSync'];
+export const CALIBRATION_SETTING_KEYS: ReadonlyArray<keyof AppSettings> = ['eyeCalibration', 'gazeCalibration', 'gazeAuto', 'handCalibration', 'eyeOpenness', 'glassesTrackingMode', 'lowLightMode', 'highLightMode', 'trackingStability', 'keepCameraFrameRate', 'perfectSync'];
 
 export function touchesCalibration(patch: Partial<AppSettings>): boolean {
   return CALIBRATION_SETTING_KEYS.some((key) => key in patch);
@@ -65,6 +69,7 @@ export function captureCalibration(settings: AppSettings): CalibrationData {
     eyeCalibration: settings.eyeCalibration,
     gazeCalibration: settings.gazeCalibration,
     gazeAuto: settings.gazeAuto,
+    handCalibration: settings.handCalibration,
     eyeOpenness: settings.eyeOpenness,
     glassesTrackingMode: settings.glassesTrackingMode,
     lowLightMode: settings.lowLightMode,
@@ -83,6 +88,7 @@ export function calibrationPatch(data: CalibrationData, settings: Pick<AppSettin
     eyeCalibration: copy.eyeCalibration,
     gazeCalibration: copy.gazeCalibration,
     gazeAuto: copy.gazeAuto,
+    handCalibration: copy.handCalibration,
     eyeOpenness: copy.eyeOpenness,
     glassesTrackingMode: copy.glassesTrackingMode,
     lowLightMode: copy.lowLightMode,
@@ -133,6 +139,8 @@ export function normalizeCalibrationData(value: unknown, _version = CALIBRATION_
     eyeCalibration: normalizeEyeCalibration(raw.eyeCalibration) ?? null,
     gazeCalibration: normalizeGazeCalibration(raw.gazeCalibration) ?? null,
     gazeAuto: flag(raw.gazeAuto, defaultSettings.gazeAuto),
+    // Profiles saved before the hand calibration have none.
+    handCalibration: normalizeHandCalibration(raw.handCalibration) ?? null,
     eyeOpenness: finite(raw.eyeOpenness, 0, 1, defaultSettings.eyeOpenness),
     glassesTrackingMode: flag(raw.glassesTrackingMode, defaultSettings.glassesTrackingMode),
     lowLightMode,
@@ -188,6 +196,8 @@ export interface CalibrationProfilesView {
   refresh(): void;
   /** The app hotkey: the next profile in the list, Default included (Default when none is in use). */
   cycle(): void;
+  /** Switches to a stored profile by id (the camera assistant's suggestion); unknown ids do nothing. */
+  use(id: string): void;
   dispose(): void;
 }
 
@@ -283,6 +293,10 @@ export function mountCalibrationProfiles(host: HTMLElement, deps: CalibrationPro
       const profiles = all();
       const index = profiles.findIndex((profile) => profile.id === deps.activeId());
       use(profiles[(index + 1) % profiles.length]);
+    },
+    use(id) {
+      const profile = all().find((entry) => entry.id === id);
+      if (profile) use(profile);
     },
     dispose() { host.replaceChildren(); }
   };

@@ -6,8 +6,10 @@ import { isMobile } from '../android/platform';
 import { loadModelScene, pickModelFile } from './model-files';
 import { NEUTRAL_VIEWPORT_BACKGROUND, type AvatarRenderer } from '../app/renderer';
 import type { VrmLoader } from '../app/vrm-loader';
+import { normalizedAxisSign } from '../app/vrm-axes';
 import type { AccessoryAnchor, AccessoryDefinition, AccessoryKind, AccessoryTransform } from '../app/settings';
 import type { Translate } from '../locales';
+import { moduleButton, moduleSummary } from './module-ui';
 
 type Entry = { definition: AccessoryDefinition; object: THREE.Object3D };
 type TransformPart = keyof AccessoryTransform;
@@ -77,14 +79,13 @@ export class AccessoryStudio {
     this.panel.open = true;
     this.panel.hidden = !document.querySelector('[data-sidebar-tab="modules"]')?.classList.contains('active');
     this.panel.innerHTML = `
-      <summary>Accessory Studio <span class="module-badge">${t('official')}</span></summary>
+      ${moduleSummary('Accessory Studio', t('official'))}
       <p class="hint">${t('accessoryStudioInfo')}</p>
-      <div class="accessory-add-grid">
-        <button data-add-kind="sword">+ ${t('sword')}</button><button data-add-kind="helmet">+ ${t('militaryHelmet')}</button>
-        <button data-add-kind="marker">+ ${t('xyzMarker')}</button><button data-accessory-load>+ GLB / GLTF</button>
+      <div class="accessory-add-grid module-add-grid">
+        ${moduleButton('plus', t('sword'), 'data-add-kind="sword"')}${moduleButton('plus', t('militaryHelmet'), 'data-add-kind="helmet"')}
+        ${moduleButton('plus', t('xyzMarker'), 'data-add-kind="marker"')}${moduleButton('upload', 'GLB / GLTF', 'data-accessory-load')}
       </div>
-      <button data-editor-toggle>${t('openSceneEditor')}</button>
-      <p class="accessory-count" data-accessory-count></p>
+      <div class="module-status-row"><span class="accessory-count module-meter" data-accessory-count></span><button type="button" class="secondary" data-editor-toggle>${t('openSceneEditor')}</button></div>
       <div data-accessory-editor hidden>
         <label>${t('name')} <input class="text-input" data-accessory-name type="text" maxlength="40" /></label>
         <label>${t('anchor')} <select data-accessory-anchor>
@@ -222,7 +223,7 @@ export class AccessoryStudio {
 
   private newDefinition(kind: AccessoryKind, name: string): AccessoryDefinition {
     const anchor: AccessoryAnchor = kind === 'helmet' ? 'head' : kind === 'sword' ? 'rightHand' : 'avatar';
-    return { id: crypto.randomUUID(), name, kind, anchor, transform: defaultTransform(kind, anchor), visible: true };
+    return { id: crypto.randomUUID(), name, kind, anchor, transform: defaultTransform(kind, anchor, normalizedAxisSign(this.loader.vrm)), visible: true };
   }
 
   private async createObject(definition: AccessoryDefinition): Promise<THREE.Object3D> {
@@ -332,7 +333,7 @@ export class AccessoryStudio {
   private resetSelected(): void {
     const entry = this.selected;
     if (!entry) return;
-    entry.definition.transform = defaultTransform(entry.definition.kind, entry.definition.anchor);
+    entry.definition.transform = defaultTransform(entry.definition.kind, entry.definition.anchor, normalizedAxisSign(this.loader.vrm));
     if (entry.definition.kind === 'helmet') {
       delete entry.definition.strapLength;
       setHelmetStrap(entry.object, HELMET_STRAP_DEFAULT);
@@ -525,11 +526,19 @@ function axisGroup(part: TransformPart, title: string, step: string): string {
   return `<fieldset class="accessory-axis-group"><legend>${title}</legend><div class="accessory-xyz">${['X', 'Y', 'Z'].map((axis, index) => `<label>${axis}<input data-transform-part="${part}" data-axis-index="${index}" type="number" step="${step}" /></label>`).join('')}</div></fieldset>`;
 }
 
-function defaultTransform(kind: AccessoryKind, anchor: AccessoryAnchor): AccessoryTransform {
+/**
+ * Where a new object starts. The values are written for VRM 0.x axes; on the avatar or a bone of a
+ * VRM 1.0 avatar they are turned half a turn about Y (see vrm-axes.ts), so the sword leans the same way.
+ */
+function defaultTransform(kind: AccessoryKind, anchor: AccessoryAnchor, sign: 1 | -1 = 1): AccessoryTransform {
   const result: AccessoryTransform = { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] };
   if (kind === 'sword' && (anchor === 'rightHand' || anchor === 'leftHand')) { result.position = [0, -0.08, 0]; result.rotation = [0, 0, -0.45]; }
   if (kind === 'helmet' && anchor === 'head') result.position = [0, 0.12, 0];
   if (kind === 'marker') result.position = [0.42, 0.2, 0];
+  if (anchor !== 'scene' && sign < 0) {
+    result.position = [-result.position[0], result.position[1], -result.position[2]];
+    result.rotation = [-result.rotation[0], result.rotation[1], -result.rotation[2]];
+  }
   return result;
 }
 

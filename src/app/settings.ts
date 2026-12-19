@@ -6,9 +6,13 @@ import { normalizeCustomExpressions, type CustomExpressionDefinition } from './c
 import { normalizePerfectSync, type PerfectSyncSettings } from './perfect-sync';
 import { normalizeEyeCalibration, type EyeCalibration } from './eye-openness';
 import { normalizeGazeCalibration, type GazeCalibration } from './gaze';
+import { normalizeHandCalibration, type HandCalibration } from './hand-calibration';
 import { defaultPropsSettings, normalizeProps, type PropsSettings } from '../extensions/props/model';
 import { validCameraModes, type CameraModeSetting } from './camera-mode';
 import { normalizeVrmAnimations, type VrmAnimationEntry } from './vrm-animation-list';
+import { normalizeVrchatExpressionMappings, type VrchatExpressionMappings } from './vrchat-expressions';
+import { defaultOutfits, normalizeOutfits, type OutfitSettings } from './outfit-sets';
+import { defaultObsAvatarSettings, legacyObsAvatarSettings, normalizeObsAvatarSettings, OBS_STORAGE_KEY, type ObsAvatarSettings } from '../extensions/obs-websocket/avatar-settings';
 
 /** A gesture the tracker recognises (not `none`). */
 export type BindableGesture = Exclude<HandGesture, 'none'>;
@@ -51,6 +55,12 @@ export interface AppSettings {
   handTrackingQuality: HandTrackingQuality;
   /** Detect hands on a worker thread instead of with the face (off by default). */
   handTrackingWorker: boolean;
+  /** Experimental: the avatar turns its head and body the same way as you (not as a mirror). */
+  invertHeadTurn: boolean;
+  /** Experimental: hold X, Y or Z while rotating with the mouse to lock that axis. */
+  experimentalAxisLock: boolean;
+  /** Experimental: hints about the light, the face's distance and the camera rate while tracking (camera-assistant.ts). */
+  cameraAssistant: boolean;
   /** Where face and hands are detected: 'auto' picks the worker where the WebView supports it (see FaceTracker.setDetectionThread). */
   detectionThread: DetectionThreadSetting;
   /** Web (default) or native tracking (Beta; Windows/Linux app only, the web tracker elsewhere and for the phone camera). */
@@ -86,12 +96,16 @@ export interface AppSettings {
   /** Where VRChat listens: this PC or another one on the local network. */
   vrchatOscHost: string;
   vrchatOscPort: number;
+  /** Experimental: the app's expressions to the worn VRChat avatar's own parameters, by VRChat avatar id (vrchat-expressions.ts). Empty sends nothing. Belongs to this machine. */
+  vrchatExpressionMappings: VrchatExpressionMappings;
   /** The user's eyes open and closed, from Calibrate eyes; null adapts from defaults. Belongs to this machine (face, glasses, room). */
   eyeCalibration: EyeCalibration | null;
   /** Experimental: the user's raw gaze at the screen's centre and edges, from Calibrate pupils; null keeps the forward gaze baseline. Belongs to this machine. */
   gazeCalibration: GazeCalibration | null;
   /** Automatic pupils (experimental): the gaze range is learned while tracking (AutoGaze in gaze.ts) instead of the stored calibration. */
   gazeAuto: boolean;
+  /** Experimental: both wrists in the reference pose, from Calibrate hands (hand-calibration.ts); null maps the hands as before. Belongs to this machine (user, camera). */
+  handCalibration: HandCalibration | null;
   mouthOnlyMode: boolean;
   idleAnimation: boolean;
   performancePreset: PerformancePreset;
@@ -142,6 +156,10 @@ export interface AppSettings {
   props: PropsSettings;
   /** VRM Animation clips imported for this avatar (see vrm-animations.ts). */
   vrmAnimations: VrmAnimationEntry[];
+  /** Experimental: outfit sets, the parts of this avatar each one shows or hides (see outfit-sets.ts). */
+  outfits: OutfitSettings;
+  /** OBS WebSocket (experimental): this avatar's scene rules, scene hotkeys and Stream mode scenes. The connection is app-wide. */
+  obsScenes: ObsAvatarSettings;
 }
 
 export type AccessoryKind = 'sword' | 'helmet' | 'marker' | 'external';
@@ -203,7 +221,7 @@ export interface ExpressionTrackingSettings {
 
 const key = 'vtuber-lite-settings';
 const versionKey = 'vtuber-lite-settings-version';
-const currentVersion = 37;
+const currentVersion = 38;
 const mobileRuntime = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 export function usesLegacyLighting(lighting?: LightingSettings): boolean {
@@ -240,6 +258,9 @@ export const defaultSettings: AppSettings = {
   handTrackingFps: 20,
   handTrackingQuality: 'balanced',
   handTrackingWorker: false,
+  invertHeadTurn: false,
+  experimentalAxisLock: false,
+  cameraAssistant: false,
   detectionThread: 'auto',
   trackingEngine: 'web',
   detectionWorkerFallback: true,
@@ -262,9 +283,11 @@ export const defaultSettings: AppSettings = {
   vrchatOscEnabled: false,
   vrchatOscHost: '127.0.0.1',
   vrchatOscPort: 9000,
+  vrchatExpressionMappings: {},
   eyeCalibration: null,
   gazeCalibration: null,
   gazeAuto: false,
+  handCalibration: null,
   mouthOnlyMode: false,
   idleAnimation: true,
   performancePreset: 'balanced',
@@ -332,19 +355,25 @@ export const defaultSettings: AppSettings = {
   , accessories: []
   , props: structuredClone(defaultPropsSettings)
   , vrmAnimations: []
+  , outfits: defaultOutfits()
+  , obsScenes: defaultObsAvatarSettings()
 };
 
 export function loadSettings(): AppSettings {
   try {
     const stored = JSON.parse(localStorage.getItem(key) ?? '{}') as Partial<AppSettings>;
-    return normalizeSettings(stored, Number(localStorage.getItem(versionKey) ?? 0));
+    const version = Number(localStorage.getItem(versionKey) ?? 0);
+    return normalizeSettings(stored, version, version < 38 ? legacyObsAvatarSettings(localStorage.getItem(OBS_STORAGE_KEY)) : undefined);
   } catch {
     return { ...defaultSettings };
   }
 }
 
-/** Fills in defaults and migrates settings written by an older `version`. */
-export function normalizeSettings(stored: Partial<AppSettings>, version: number): AppSettings {
+/**
+ * Fills in defaults and migrates settings written by an older `version`. `legacyObs`: the OBS
+ * scene setup 1.2.0-beta.1 kept app-wide, adopted by settings older than version 38 that have none.
+ */
+export function normalizeSettings(stored: Partial<AppSettings>, version: number, legacyObs?: ObsAvatarSettings): AppSettings {
   const merged = {
     ...defaultSettings,
     ...stored,
@@ -356,15 +385,15 @@ export function normalizeSettings(stored: Partial<AppSettings>, version: number)
     bodyMovementRange: version < 22 ? defaultSettings.bodyMovementRange : stored.bodyMovementRange ?? defaultSettings.bodyMovementRange,
     avatarTransform: {
       ...defaultSettings.avatarTransform,
-      ...stored.avatarTransform,
+      ...objectOr(stored.avatarTransform),
       rotationX: version < 14 ? defaultSettings.avatarTransform.rotationX : stored.avatarTransform?.rotationX ?? defaultSettings.avatarTransform.rotationX,
       rotationY: version < 5 ? 0 : stored.avatarTransform?.rotationY ?? defaultSettings.avatarTransform.rotationY,
       rotationZ: version < 9 ? 0 : stored.avatarTransform?.rotationZ ?? defaultSettings.avatarTransform.rotationZ
     },
-    cameraFraming: { ...defaultSettings.cameraFraming, ...stored.cameraFraming },
+    cameraFraming: { ...defaultSettings.cameraFraming, ...objectOr(stored.cameraFraming) },
     lighting: version < 6 || (version < 25 && usesLegacyLighting(stored.lighting))
       ? { ...defaultSettings.lighting }
-      : { ...defaultSettings.lighting, ...stored.lighting },
+      : { ...defaultSettings.lighting, ...objectOr(stored.lighting) },
     // The first 1.0.0 APK forced hands on with the quality preset, which stalls phones.
     handTracking: version < 27 && stored.performancePreset === 'mobile-quality' ? false : stored.handTracking ?? defaultSettings.handTracking,
     backgroundMode: version < 26 ? defaultSettings.backgroundMode : stored.backgroundMode ?? defaultSettings.backgroundMode,
@@ -372,17 +401,17 @@ export function normalizeSettings(stored: Partial<AppSettings>, version: number)
     virtualCameraResolution: version < 17 ? defaultSettings.virtualCameraResolution : stored.virtualCameraResolution ?? defaultSettings.virtualCameraResolution,
     virtualCameraFps: version < 18 ? defaultSettings.virtualCameraFps : stored.virtualCameraFps ?? defaultSettings.virtualCameraFps,
     virtualCameraMirror: version < 19 ? defaultSettings.virtualCameraMirror : stored.virtualCameraMirror ?? defaultSettings.virtualCameraMirror,
-    expressionTracking: { ...defaultSettings.expressionTracking, ...stored.expressionTracking },
+    expressionTracking: { ...defaultSettings.expressionTracking, ...objectOr(stored.expressionTracking) },
     // Version 29 replaced the mapping checkboxes; older profiles keep what they had (one camera mouth → Aa, emotions with no threshold).
     // Fresh settings get the full mapping (visemes on).
     expressionMapping: stored.expressionMapping && version >= 29
       ? normalizeExpressionMapping(stored.expressionMapping)
-      : stored.expressionTracking ? mappingFromLegacy({ ...defaultSettings.expressionTracking, ...stored.expressionTracking }) : normalizeExpressionMapping(undefined),
+      : stored.expressionTracking ? mappingFromLegacy({ ...defaultSettings.expressionTracking, ...objectOr(stored.expressionTracking) }) : normalizeExpressionMapping(undefined),
     // Version 33 added Perfect Sync (and the cheek and tongue mapping rules, which
     // normalizeExpressionMapping fills in switched off). Every avatar starts on "VRM expressions".
     perfectSync: normalizePerfectSync(stored.perfectSync),
     customExpressions: normalizeCustomExpressions(stored.customExpressions),
-    expressionHotkeys: { ...defaultSettings.expressionHotkeys, ...stored.expressionHotkeys },
+    expressionHotkeys: { ...defaultSettings.expressionHotkeys, ...objectOr(stored.expressionHotkeys) },
     // Finger tracking and gestures arrived in version 28.
     handFingerTracking: version < 28 ? defaultSettings.handFingerTracking : stored.handFingerTracking ?? defaultSettings.handFingerTracking,
     handFingerSmoothing: version < 28 ? defaultSettings.handFingerSmoothing : clampSetting(stored.handFingerSmoothing, 0, 1, defaultSettings.handFingerSmoothing),
@@ -394,9 +423,15 @@ export function normalizeSettings(stored: Partial<AppSettings>, version: number)
     // Hand Props arrived in version 31; normalizeProps fills in everything older profiles lack.
     props: normalizeProps(stored.props),
     vrmAnimations: normalizeVrmAnimations(stored.vrmAnimations),
+    // Outfit sets (experimental) came in 1.2.0; older profiles have none and look as before.
+    outfits: normalizeOutfits(stored.outfits),
     // Version 32 added the hand tracking quality.
     handTrackingQuality: isHandTrackingQuality(stored.handTrackingQuality) ? stored.handTrackingQuality : defaultSettings.handTrackingQuality,
     handTrackingWorker: stored.handTrackingWorker === true,
+    // 1.2.0 experimental switches; older settings get them off.
+    invertHeadTurn: stored.invertHeadTurn === true,
+    experimentalAxisLock: stored.experimentalAxisLock === true,
+    cameraAssistant: stored.cameraAssistant === true,
     // Version 34 added motion prediction and the detection thread; older profiles get the defaults.
     detectionThread: stored.detectionThread === 'main' || stored.detectionThread === 'worker' ? stored.detectionThread : 'auto' as DetectionThreadSetting,
     motionPrediction: typeof stored.motionPrediction === 'boolean' ? stored.motionPrediction : defaultSettings.motionPrediction,
@@ -413,13 +448,119 @@ export function normalizeSettings(stored: Partial<AppSettings>, version: number)
     // The pupil calibration (experimental) came later; none stored keeps the forward gaze.
     gazeCalibration: normalizeGazeCalibration(stored.gazeCalibration) ?? null,
     gazeAuto: stored.gazeAuto === true,
+    // The hand calibration (experimental) came in 1.2.0; none stored keeps the uncalibrated mapping.
+    handCalibration: normalizeHandCalibration(stored.handCalibration) ?? null,
     // Version 37 added VRChat (OSC); off until switched on.
     vrchatOscEnabled: stored.vrchatOscEnabled === true,
     vrchatOscHost: typeof stored.vrchatOscHost === 'string' && stored.vrchatOscHost.trim() ? stored.vrchatOscHost.trim().slice(0, 64) : defaultSettings.vrchatOscHost,
-    vrchatOscPort: Number.isInteger(stored.vrchatOscPort) && stored.vrchatOscPort! >= 1 && stored.vrchatOscPort! <= 65535 ? stored.vrchatOscPort! : defaultSettings.vrchatOscPort
+    vrchatOscPort: Number.isInteger(stored.vrchatOscPort) && stored.vrchatOscPort! >= 1 && stored.vrchatOscPort! <= 65535 ? stored.vrchatOscPort! : defaultSettings.vrchatOscPort,
+    // 1.2.0 (experimental): expressions to VRChat avatar parameters; none stored sends nothing.
+    vrchatExpressionMappings: normalizeVrchatExpressionMappings(stored.vrchatExpressionMappings),
+    // Version 38 made the OBS scene setup per avatar; older settings adopt the app-wide one of 1.2.0-beta.1.
+    obsScenes: stored.obsScenes !== undefined ? normalizeObsAvatarSettings(stored.obsScenes) : version < 38 && legacyObs ? normalizeObsAvatarSettings(legacyObs) : defaultObsAvatarSettings()
   };
+  repairTypes(merged);
   if (merged.lowLightMode && merged.highLightMode) merged.highLightMode = false;
   return merged;
+}
+
+export const LOCALES: readonly Locale[] = ['es', 'en', 'pt', 'fr', 'de', 'it', 'ru', 'ja', 'ko', 'zh-CN'];
+export const PERFORMANCE_PRESETS: readonly PerformancePreset[] = ['streaming', 'low', 'balanced', 'quality', 'custom', 'mobile-battery', 'mobile-balanced', 'mobile-quality'];
+
+/** Fields that take one of a few values; anything else (a hand edit, a damaged file) gets the default. */
+const settingChoices: Partial<Record<keyof AppSettings, readonly unknown[]>> = {
+  performancePreset: PERFORMANCE_PRESETS,
+  trackingDelegate: ['GPU', 'CPU'],
+  locale: LOCALES,
+  backgroundMode: ['transparent', 'transparent-stream', 'chroma'],
+  virtualCameraResolution: ['640x360', '1280x720', '1920x1080'],
+  virtualCameraFps: [15, 24, 30, 45, 60, 75, 90, 120],
+  shadingRepair: ['standard', 'extended'],
+  quality: ['low', 'medium', 'high']
+};
+
+/**
+ * The ranges of the sliders that are the only way to set these fields (ui.ts, vtube-studio-mode.ts;
+ * the same since 1.0.0). Fields other code also sets (camera framing, avatar transform, frame rates,
+ * lighting) are only checked to be numbers.
+ */
+const settingRanges: Partial<Record<keyof AppSettings, readonly [number, number]>> = {
+  microphoneSensitivity: [0.5, 3],
+  mouthSensitivity: [0.5, 2],
+  mouthThreshold: [0, 0.4],
+  mouthMax: [0.2, 1],
+  mouthSmoothing: [0.05, 0.5],
+  headSensitivity: [0.3, 5],
+  bodyMovementRange: [0, 3],
+  eyeSensitivity: [0, 2.5],
+  faceTrackingFps: [5, 240],
+  trackingStability: [0, 1],
+  handTrackingFps: [4, 60],
+  handArmSensitivity: [0.4, 1.8],
+  handMovementRange: [0.5, 3],
+  handDepthSensitivity: [0, 2],
+  armRestAngle: [15, 88],
+  renderFpsLimit: [0, Infinity],
+  trackingFrameSkip: [0, Infinity]
+};
+
+const lightingModes = ['type1', 'type2', 'type3', 'type4', 'type5', 'type6'];
+
+/**
+ * Repairs values of the wrong type (settings edited by hand, a damaged or foreign file): a number
+ * that is not a finite number, a switch that is not true/false, text that is not text or a choice
+ * this version does not know gets the default; slider values are kept inside the slider's range.
+ * Values of the right type and range are never changed.
+ */
+function repairTypes(settings: AppSettings): void {
+  const target = settings as unknown as Record<string, unknown>;
+  const defaults = defaultSettings as unknown as Record<string, unknown>;
+  for (const [field, fallback] of Object.entries(defaults)) {
+    const value = target[field];
+    const choices = settingChoices[field as keyof AppSettings];
+    if (choices) { if (!choices.includes(value)) target[field] = fallback; continue; }
+    if (typeof fallback === 'number') {
+      const range = settingRanges[field as keyof AppSettings];
+      target[field] = range ? clampSetting(value, range[0], range[1], fallback) : finiteOr(value, fallback);
+    }
+    else if (typeof fallback === 'boolean' || typeof fallback === 'string') { if (typeof value !== typeof fallback) target[field] = fallback; }
+  }
+  settings.avatarTransform = repairNumbers(settings.avatarTransform, defaultSettings.avatarTransform);
+  settings.cameraFraming = repairNumbers(settings.cameraFraming, defaultSettings.cameraFraming);
+  settings.lighting = repairNumbers(settings.lighting, defaultSettings.lighting);
+  if (settings.lighting.mode !== undefined && !lightingModes.includes(settings.lighting.mode)) delete settings.lighting.mode;
+  if (settings.lighting.custom !== undefined && typeof settings.lighting.custom !== 'boolean') delete settings.lighting.custom;
+  if (settings.lighting.savedCustom !== undefined) {
+    if (!isPlainObject(settings.lighting.savedCustom)) delete settings.lighting.savedCustom;
+    else settings.lighting.savedCustom = repairNumbers(settings.lighting.savedCustom, defaultSettings.lighting);
+  }
+  const tracking = settings.expressionTracking as unknown as Record<string, unknown>;
+  for (const [field, fallback] of Object.entries(defaultSettings.expressionTracking)) if (typeof tracking[field] !== 'boolean') tracking[field] = fallback;
+  settings.expressionHotkeys = stringEntries(settings.expressionHotkeys);
+  settings.activeExpressions = Array.isArray(settings.activeExpressions) ? settings.activeExpressions.filter((name) => typeof name === 'string') : [];
+}
+
+/** A copy of `value` (kept as it is when not an object) whose numeric fields of `defaults` are finite numbers. */
+function repairNumbers<T extends object>(value: T, defaults: Partial<Record<keyof T, unknown>>): T {
+  if (!isPlainObject(value)) return { ...defaults } as T;
+  const repaired = { ...value } as Record<string, unknown>;
+  for (const [field, fallback] of Object.entries(defaults)) {
+    if (typeof fallback === 'number' && field in repaired) repaired[field] = finiteOr(repaired[field], fallback);
+  }
+  return repaired as T;
+}
+
+function stringEntries(value: unknown): Record<string, string> {
+  if (!isPlainObject(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter(([, entry]) => typeof entry === 'string')) as Record<string, string>;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function finiteOr(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
 export function isHandTrackingQuality(value: unknown): value is HandTrackingQuality {
@@ -550,15 +691,18 @@ export function machineSettings(settings: AppSettings): Partial<AppSettings> {
     detectionWorkerFallback: settings.detectionWorkerFallback,
     cameraModes: settings.cameraModes,
     keepCameraFrameRate: settings.keepCameraFrameRate,
+    cameraAssistant: settings.cameraAssistant,
     motionPrediction: settings.motionPrediction,
     eyeOpenness: settings.eyeOpenness,
     eyeCalibration: settings.eyeCalibration,
-    gazeCalibration: settings.gazeCalibration
+    gazeCalibration: settings.gazeCalibration,
+    handCalibration: settings.handCalibration
     , backgroundMode: settings.backgroundMode
     , chromaColor: settings.chromaColor
     , vrchatOscEnabled: settings.vrchatOscEnabled
     , vrchatOscHost: settings.vrchatOscHost
     , vrchatOscPort: settings.vrchatOscPort
+    , vrchatExpressionMappings: settings.vrchatExpressionMappings
   };
 }
 
@@ -573,4 +717,9 @@ export function performancePatch(preset: PerformancePreset): Partial<AppSettings
     case 'mobile-quality': return mobilePerformancePatch(preset);
     default: return { performancePreset: 'custom' };
   }
+}
+
+/** `value` when it is an object; nothing (an empty object) for text, numbers or lists, which would spread into junk keys. */
+function objectOr<T extends object>(value: T | undefined): T {
+  return (isPlainObject(value) ? value : {}) as T;
 }

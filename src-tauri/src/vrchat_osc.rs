@@ -18,6 +18,11 @@
 //! data for (only the local player's own avatar gets those lines), or the one it names in
 //! `/avatar/change` on its OSC output (127.0.0.1:9001, when that port is free). Without a config
 //! (VRChat on another device) every name goes to both prefixes as a float, plus the switches.
+//!
+//! Expressions to avatar parameters (experimental): the same config lists the worn avatar's
+//! other input parameters (expression-menu toggles, bools, ints, floats). The page may map its
+//! expressions to them by name (`vrchat_osc_send_parameters`); only names that config declares
+//! as inputs are sent, at the address and in the type it gives, so nothing else is reachable.
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
@@ -115,13 +120,43 @@ pub enum Kind {
     Bool,
 }
 
-/// What the worn avatar has: the VRCFT v2 names it uses, and its tracking-active switches.
+/// One of the avatar's own input parameters (not face tracking): a menu toggle, an int, a float.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InputParameter {
+    pub name: String,
+    pub address: String,
+    pub kind: Kind,
+}
+
+/// What the worn avatar has: the VRCFT v2 names it uses, its tracking-active switches, and its
+/// other input parameters (for the expression mappings).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Layout {
     pub id: String,
     pub name: String,
     pub params: HashMap<String, Vec<Slot>>,
     pub active: Vec<(String, Kind)>,
+    pub inputs: Vec<InputParameter>,
+}
+
+impl Kind {
+    fn label(self) -> &'static str {
+        match self {
+            Kind::Float => "float",
+            Kind::Int => "int",
+            Kind::Bool => "bool",
+        }
+    }
+}
+
+/// A mapped expression's value in the parameter's own type: VRChat floats are -1..1, ints
+/// 0..255, bools on from 0.5.
+pub fn parameter_arg(kind: Kind, value: f32) -> OscArg {
+    match kind {
+        Kind::Float => OscArg::Float(value.clamp(-1.0, 1.0)),
+        Kind::Int => OscArg::Int(value.round().clamp(0.0, 255.0) as i32),
+        Kind::Bool => OscArg::Bool(value >= 0.5),
+    }
 }
 
 const ACTIVE_SWITCHES: [&str; 3] = ["EyeTrackingActive", "LipTrackingActive", "ExpressionTrackingActive"];
@@ -166,7 +201,13 @@ pub fn parse_layout(text: &str) -> Option<Layout> {
             layout.active.push((address.to_string(), kind));
             continue;
         }
-        let Some(v2) = v2_name(name) else { continue };
+        let Some(v2) = v2_name(name) else {
+            // The avatar's own parameters, for the expression mappings (configs list a few hundred at most).
+            if layout.inputs.len() < 1024 && name.len() <= 128 {
+                layout.inputs.push(InputParameter { name: name.to_string(), address: address.to_string(), kind });
+            }
+            continue;
+        };
         if kind == Kind::Bool {
             if let Some(base) = v2.strip_suffix("Negative").filter(|base| !base.is_empty()) {
                 let root = address.strip_suffix("Negative").unwrap_or(address).to_string();
@@ -328,6 +369,8 @@ pub fn vrchat_osc_configure(enabled: bool, host: String, port: u16) -> Result<()
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AvatarInfo {
+    /// VRChat's avatar id (`avtr_...`): the expression mappings are kept per avatar.
+    pub id: String,
     pub name: String,
     /// Whether it has any face tracking parameter at all (else nothing on it moves).
     pub face_tracking: bool,
@@ -339,6 +382,44 @@ pub struct AvatarInfo {
 #[tauri::command]
 pub async fn vrchat_osc_send(values: Vec<(String, f32)>) -> Result<Option<AvatarInfo>, String> {
     sender::send(&values)
+}
+
+/// One input parameter of the worn avatar, for the expression mapping list.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ParameterInfo {
+    pub name: String,
+    /// `bool`, `int` or `float`.
+    pub kind: &'static str,
+}
+
+/// The worn avatar and its own input parameters (face tracking ones left out).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct AvatarParameters {
+    pub id: String,
+    pub name: String,
+    pub parameters: Vec<ParameterInfo>,
+}
+
+impl AvatarParameters {
+    pub fn from_layout(layout: &Layout) -> Self {
+        let mut parameters: Vec<ParameterInfo> = layout.inputs.iter().map(|input| ParameterInfo { name: input.name.clone(), kind: input.kind.label() }).collect();
+        parameters.sort_by_key(|parameter| parameter.name.to_lowercase());
+        AvatarParameters { id: layout.id.clone(), name: layout.name.clone(), parameters }
+    }
+}
+
+/// The worn avatar's own input parameters, when VRChat runs on this PC and its config was found.
+#[tauri::command]
+pub async fn vrchat_osc_avatar_parameters() -> Result<Option<AvatarParameters>, String> {
+    sender::avatar_parameters()
+}
+
+/// Sends mapped expressions (`[parameter name, value]`) to the worn avatar's own parameters, in
+/// the type its config declares. Names it does not declare as inputs are dropped; without a
+/// config nothing is sent. Returns the avatar, as `vrchat_osc_send` does.
+#[tauri::command]
+pub async fn vrchat_osc_send_parameters(values: Vec<(String, f32)>) -> Result<Option<AvatarInfo>, String> {
+    sender::send_parameters(&values)
 }
 
 #[cfg(desktop)]
@@ -460,9 +541,8 @@ mod sender {
         Ok(())
     }
 
-    pub fn send(values: &[(String, f32)]) -> Result<Option<AvatarInfo>, String> {
-        let mut guard = SENDER.lock().map_err(|_| "The OSC sender is unavailable.")?;
-        let Some(sender) = guard.as_mut() else { return Ok(None) };
+    /// Follows the worn avatar (VRChat's log) and loads its config, both rate-limited.
+    fn refresh_avatar(sender: &mut Sender) {
         if sender.local && sender.log_read.map_or(true, |at| at.elapsed() >= LOOK_AGAIN) {
             sender.log_read = Some(Instant::now());
             if let Some(id) = worn_avatar() {
@@ -478,6 +558,39 @@ mod sender {
             sender.looked = Some(Instant::now());
             sender.layout = sender.avatar.as_deref().and_then(find_layout);
         }
+    }
+
+    fn info(sender: &Sender) -> Option<AvatarInfo> {
+        sender.layout.as_ref().map(|layout| AvatarInfo { id: layout.id.clone(), name: layout.name.clone(), face_tracking: !layout.params.is_empty() })
+    }
+
+    pub fn avatar_parameters() -> Result<Option<AvatarParameters>, String> {
+        let mut guard = SENDER.lock().map_err(|_| "The OSC sender is unavailable.")?;
+        let Some(sender) = guard.as_mut() else { return Ok(None) };
+        refresh_avatar(sender);
+        Ok(sender.layout.as_ref().map(AvatarParameters::from_layout))
+    }
+
+    pub fn send_parameters(values: &[(String, f32)]) -> Result<Option<AvatarInfo>, String> {
+        let mut guard = SENDER.lock().map_err(|_| "The OSC sender is unavailable.")?;
+        let Some(sender) = guard.as_mut() else { return Ok(None) };
+        refresh_avatar(sender);
+        let Some(layout) = sender.layout.as_ref() else { return Ok(None) };
+        let targets: Vec<(String, OscArg)> = values
+            .iter()
+            .filter(|(_, value)| value.is_finite())
+            .filter_map(|(name, value)| layout.inputs.iter().find(|input| &input.name == name).map(|input| (input.address.clone(), parameter_arg(input.kind, *value))))
+            .collect();
+        for (address, arg) in targets {
+            send_one(sender, &address, arg)?;
+        }
+        Ok(info(sender))
+    }
+
+    pub fn send(values: &[(String, f32)]) -> Result<Option<AvatarInfo>, String> {
+        let mut guard = SENDER.lock().map_err(|_| "The OSC sender is unavailable.")?;
+        let Some(sender) = guard.as_mut() else { return Ok(None) };
+        refresh_avatar(sender);
         switches(sender, true)?;
         for (name, value) in values {
             if !valid_parameter_name(name) || !value.is_finite() {
@@ -508,14 +621,22 @@ mod sender {
                 }
             }
         }
-        Ok(sender.layout.as_ref().map(|layout| AvatarInfo { name: layout.name.clone(), face_tracking: !layout.params.is_empty() }))
+        Ok(info(sender))
     }
 }
 
 /// Android and iOS: not offered yet (the page hides the panel there).
 #[cfg(mobile)]
 mod sender {
-    use super::AvatarInfo;
+    use super::{AvatarInfo, AvatarParameters};
+
+    pub fn avatar_parameters() -> Result<Option<AvatarParameters>, String> {
+        Ok(None)
+    }
+
+    pub fn send_parameters(_values: &[(String, f32)]) -> Result<Option<AvatarInfo>, String> {
+        Ok(None)
+    }
 
     pub fn configure(enabled: bool, _host: &str, _port: u16) -> Result<(), String> {
         if enabled { Err("VRChat OSC is only available on desktop.".into()) } else { Ok(()) }
@@ -578,6 +699,10 @@ mod tests {
         assert!(sender::configure(true, "8.8.8.8", port).is_err());
         sender::configure(true, "127.0.0.1", port).unwrap();
         sender::send(&[("JawOpen".into(), 0.5), ("../input/Jump".into(), 1.0)]).unwrap();
+        // Mapped expressions need the worn avatar's config: without one (or for a name it lacks) nothing goes out.
+        if worn_avatar().and_then(|id| find_layout(&id)).is_none() {
+            assert!(sender::send_parameters(&[("../input/Jump".into(), 1.0)]).unwrap().is_none());
+        }
         let mut buffer = [0u8; 128];
         let mut received = Vec::new();
         listener.set_read_timeout(Some(std::time::Duration::from_millis(300))).unwrap();
@@ -640,8 +765,41 @@ mod tests {
         );
         assert!(layout.active.contains(&("/avatar/parameters/EyeTrackingActive".into(), Kind::Float)));
         assert!(layout.active.contains(&("/avatar/parameters/LipTrackingActive".into(), Kind::Bool)));
-        // Not face tracking: ignored.
+        // Not face tracking: kept apart, as the avatar's own parameters (inputs only, switches out).
         assert_eq!(layout.params.len(), 2);
+        assert_eq!(layout.inputs, vec![InputParameter { name: "Toggle1".into(), address: "/avatar/parameters/Toggle1".into(), kind: Kind::Bool }]);
+    }
+
+    #[test]
+    fn lists_the_avatars_own_parameters() {
+        let config = "{\"id\":\"avtr_2\",\"name\":\"Plain\",\"parameters\":[
+            {\"name\":\"Hat\",\"input\":{\"address\":\"/avatar/parameters/Hat\",\"type\":\"Bool\"}},
+            {\"name\":\"VF12_Outfit\",\"input\":{\"address\":\"/avatar/parameters/VF12_Outfit\",\"type\":\"Int\"}},
+            {\"name\":\"blush\",\"input\":{\"address\":\"/avatar/parameters/blush\",\"type\":\"Float\"}},
+            {\"name\":\"Angle\",\"input\":{\"address\":\"/somewhere/else\",\"type\":\"Float\"}},
+            {\"name\":\"Viseme\",\"output\":{\"address\":\"/avatar/parameters/Viseme\",\"type\":\"Int\"}}
+        ]}";
+        let layout = parse_layout(config).unwrap();
+        assert!(layout.params.is_empty(), "no face tracking");
+        let listed = AvatarParameters::from_layout(&layout);
+        assert_eq!(listed.id, "avtr_2");
+        let names: Vec<(&str, &str)> = listed.parameters.iter().map(|parameter| (parameter.name.as_str(), parameter.kind)).collect();
+        // Sorted without case; outputs and other addresses left out; VRCFury names kept as they are.
+        assert_eq!(names, vec![("blush", "float"), ("Hat", "bool"), ("VF12_Outfit", "int")]);
+    }
+
+    #[test]
+    fn converts_mapped_values_to_the_parameter_type() {
+        assert_eq!(parameter_arg(Kind::Bool, 1.0), OscArg::Bool(true));
+        assert_eq!(parameter_arg(Kind::Bool, 0.0), OscArg::Bool(false));
+        assert_eq!(parameter_arg(Kind::Bool, 0.49), OscArg::Bool(false));
+        assert_eq!(parameter_arg(Kind::Int, 3.0), OscArg::Int(3));
+        assert_eq!(parameter_arg(Kind::Int, 2.6), OscArg::Int(3));
+        assert_eq!(parameter_arg(Kind::Int, 300.0), OscArg::Int(255));
+        assert_eq!(parameter_arg(Kind::Int, -4.0), OscArg::Int(0));
+        assert_eq!(parameter_arg(Kind::Float, 0.25), OscArg::Float(0.25));
+        assert_eq!(parameter_arg(Kind::Float, 2.0), OscArg::Float(1.0));
+        assert_eq!(parameter_arg(Kind::Float, -3.0), OscArg::Float(-1.0));
     }
 
     #[test]

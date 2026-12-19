@@ -3,6 +3,7 @@ import { fileUrl } from '../app/file-access';
 import { loadModelScene, pickModelFile } from './model-files';
 import type { Translate, TranslationKey } from '../locales';
 import type { AvatarCollisions, ProjectileOptions, ThrowableKind } from './avatar-collisions';
+import { bindSliderRows, moduleButton, moduleHeading, moduleIconButton, moduleSlider, moduleSummary } from './module-ui';
 
 type StoredEntry = Omit<ProjectileOptions, 'kind'> & { id: number; name: string; kind: ThrowableKind | 'custom'; path?: string };
 type ThrowableEntry = StoredEntry & { template?: THREE.Object3D };
@@ -26,11 +27,12 @@ export class ThrowablesPlayground {
     this.panel.className = 'throwables-panel';
     this.panel.dataset.panel = 'modules';
     this.panel.hidden = !document.querySelector('[data-sidebar-tab="modules"]')?.classList.contains('active');
-    this.panel.innerHTML = `<summary>Throwables Playground <span class="module-badge">Avatar Collisions</span></summary>
+    this.panel.innerHTML = `${moduleSummary('Throwables Playground', 'Avatar Collisions')}
       <p class="hint">${t('throwablesModuleInfo')}</p>
-      <div class="throwable-grid">${presets.map((preset, index) => `<button data-add-throwable="${index}">+ ${t(preset.label)}</button>`).join('')}<button data-load-throwable>+ GLB / GLTF</button></div>
-      <div class="throwable-list" data-throwable-list></div>
-      <button class="secondary" data-launch-all>${t('launchAllObjects')}</button>`;
+      <div class="throwable-grid module-add-grid">${presets.map((preset, index) => moduleButton('plus', t(preset.label), `data-add-throwable="${index}"`)).join('')}${moduleButton('upload', 'GLB / GLTF', 'data-load-throwable', 'secondary wide')}</div>
+      ${moduleHeading(t('throwablesLibrary'), '<span class="module-count" data-throwable-count></span>')}
+      <div class="throwable-list module-card-list" data-throwable-list></div>
+      ${moduleButton('play', t('launchAllObjects'), 'data-launch-all')}`;
     document.querySelector('.sidebar')?.append(this.panel);
     this.panel.addEventListener('click', (event) => void this.onClick(event));
     void this.restore();
@@ -153,8 +155,12 @@ export class ThrowablesPlayground {
   private render(): void {
     const list = this.panel.querySelector<HTMLElement>('[data-throwable-list]');
     if (!list) return;
-    list.innerHTML = this.entries.length ? this.entries.map((entry) => `<div class="throwable-item"><span title="${escapeAttribute(entry.path ?? entry.name)}">${escapeHtml(entry.name)}${entry.kind === 'custom' ? ' · 3D' : ''}</span><div class="throwable-actions"><button data-launch-throwable="${entry.id}" title="${this.t('launchObject')}">▶</button><button data-remove-throwable="${entry.id}" title="${this.t('delete')}">×</button></div><div class="throwable-settings"><label>${this.t('objectSize')} <input type="number" min="0.035" max="0.35" step="0.01" value="${entry.size ?? 0.075}" data-throwable-size="${entry.id}" /></label><label>${this.t('objectSpeed')} <input type="number" min="0.5" max="7" step="0.1" value="${entry.speed ?? 2.8}" data-throwable-speed="${entry.id}" /></label></div></div>`).join('') : `<p class="hint">${this.t('noThrowableObjects')}</p>`;
-    list.querySelectorAll<HTMLInputElement>('input').forEach((input) => input.addEventListener('change', () => {
+    const t = this.t;
+    list.innerHTML = this.entries.length ? this.entries.map((entry) => `<div class="throwable-item module-card-row"><div class="module-row-head"><span class="module-row-title" title="${escapeAttribute(entry.path ?? entry.name)}">${escapeHtml(entry.name)}</span>${entry.kind === 'custom' ? '<span class="module-tag">3D</span>' : ''}<div class="throwable-actions module-row-actions">${moduleIconButton('play', t('launchObject'), `data-launch-throwable="${entry.id}"`)}${moduleIconButton('trash', t('delete'), `data-remove-throwable="${entry.id}"`, 'danger')}</div></div><div class="throwable-settings">${moduleSlider({ label: t('objectSize'), value: entry.size ?? 0.075, min: 0.035, max: 0.35, step: 0.005, attributes: `data-throwable-size="${entry.id}"` })}${moduleSlider({ label: t('objectSpeed'), value: entry.speed ?? 2.8, min: 0.5, max: 7, step: 0.1, attributes: `data-throwable-speed="${entry.id}"` })}</div></div>`).join('') : `<p class="empty-state">${t('noThrowableObjects')}</p>`;
+    const count = this.panel.querySelector<HTMLElement>('[data-throwable-count]');
+    if (count) count.textContent = `${this.entries.length} / 16`;
+    bindSliderRows(list);
+    list.querySelectorAll<HTMLInputElement>('input[type="range"]').forEach((input) => input.addEventListener('change', () => {
       const id = Number(input.dataset.throwableSize ?? input.dataset.throwableSpeed);
       const entry = this.entries.find((item) => item.id === id);
       if (!entry || !Number.isFinite(input.valueAsNumber)) return;

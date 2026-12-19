@@ -66,8 +66,18 @@ The app only connects to the internet in the cases below.
   YouTube, the app talks directly to Twitch (`id.twitch.tv`, `api.twitch.tv`,
   EventSub) or to the YouTube Data API (`googleapis.com`) with the client ID,
   sign-in token or API key you provide. These credentials are stored only on
-  your device. Your use of those services is covered by their own privacy
-  policies.
+  your device: on Windows and Linux in the system's credential store (Windows
+  Credential Manager, or the Secret Service such as GNOME Keyring or KWallet),
+  and in the app's private storage on Android or when no such store is
+  available. They are never part of a settings backup or export. Your use of
+  those services is covered by their own privacy policies.
+- **OBS WebSocket module** (off by default). When you press Connect, the app
+  connects to the WebSocket server of OBS at the address you enter (your own
+  PC, `127.0.0.1`, by default, or another computer on your local network). It
+  only reads the scene list and the scene on air and asks OBS to switch scenes;
+  nothing goes to any other server. The OBS password is stored like the
+  Twitch and YouTube credentials above: in the system's credential store, or
+  the app's private storage where there is none, and never in a backup.
 - **Links** you click (Discord, GitHub, documentation) open in your browser.
 
 ## Plugins

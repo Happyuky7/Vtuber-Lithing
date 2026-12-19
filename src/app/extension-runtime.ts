@@ -4,16 +4,17 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import type { AvatarRenderer } from './renderer';
 import type { VrmLoader } from './vrm-loader';
 import type { AvatarController } from './avatar-controller';
-import { pendingApproval, sdkIncompatibility, type ExtensionGrants, type ExtensionManifest } from './extensions';
+import { ManifestError, describeManifestError, manifestIncompatibility, pendingApproval, sdkIncompatibility, type ExtensionGrants, type ExtensionManifest } from './extensions';
 import { createNetworkApi } from './extension-network';
 import { hotkeysSupported, registerHotkey, unregisterHotkeys } from './extension-hotkeys';
 import { appState, emitHostEvent, hostBus, setAppState } from './host-state';
+import { findOutfit } from './outfit-sets';
 import { closeModals, createOverlay, openModal, removeOverlays } from './sdk-ui';
 import { isMobile } from '../android/platform';
 import { SDK_VERSION } from '../sdk/version';
 import type { Translate, TranslationKey } from '../locales';
 import type {
-  AvatarExpressionInfo, AvatarSnapshot, CollisionSpawnOptions, ExtensionCapability, HostEventMap, ModalHandle, ModalOptions, ModelOptions,
+  AvatarExpressionInfo, AvatarOutfitInfo, AvatarSnapshot, CollisionSpawnOptions, ExtensionCapability, HostEventMap, ModalHandle, ModalOptions, ModelOptions,
   OverlayOptions, PrimitiveOptions, Transform3D, VtuberTrackingExtensionApi, VtuberTrackingExtensionModule
 } from '../sdk/types';
 
@@ -51,6 +52,8 @@ export interface ExtensionHostDeps {
   appHotkeys(): string[];
   /** The avatar's imported .vrma animations (see vrm-animations-ui.ts). */
   animations?: { names(): string[]; play(name: string, loop?: boolean): boolean; stop(): void };
+  /** The loaded avatar's outfits (see outfits-ui.ts); `wear('')` takes the outfit off. */
+  outfits?: { list(): AvatarOutfitInfo[]; current(): string; wear(id: string): boolean };
   /** Stores what the user approved for a plugin. */
   saveGrants(id: string, grants: ExtensionGrants): void;
   /** Turns a plugin off as if the user had unticked it, optionally forgetting its consent. */
@@ -165,6 +168,11 @@ export class ExtensionRuntimeHost {
 
   private async activate(manifest: ExtensionManifest): Promise<void> {
     const t = this.deps.t();
+    const tooNew = manifestIncompatibility(manifest);
+    if (tooNew) {
+      this.deps.report(describeManifestError(new ManifestError(tooNew), t, manifest.name), true);
+      return;
+    }
     const incompatible = sdkIncompatibility(manifest);
     if (incompatible) {
       const key: TranslationKey = incompatible.kind === 'newer' ? 'sdkNeedsNewerApp' : 'sdkIncompatible';
@@ -265,6 +273,15 @@ export class ExtensionRuntimeHost {
       for (const capability of capabilities) {
         const item = document.createElement('li');
         item.textContent = t(capabilityLabels[capability]);
+        // Manifest format 1: the plugin's own words on why it needs this, from its locale files.
+        const reasonKey = manifest.permissions?.reasons?.[capability];
+        const reason = reasonKey ? locales.strings[reasonKey] : undefined;
+        if (reason) {
+          const note = document.createElement('small');
+          note.className = 'sdk-permission-reason';
+          note.textContent = reason;
+          item.append(note);
+        }
         list.append(item);
       }
       content.append(heading, list);
@@ -302,7 +319,8 @@ export class ExtensionRuntimeHost {
     if (action !== 'enable') return undefined;
     return {
       network: [...new Set([...(manifest.grants?.network ?? []), ...hosts])],
-      consent: manifest.consent ? { version: manifest.consent.version, acceptedAt: new Date().toISOString() } : manifest.grants?.consent
+      consent: manifest.consent ? { version: manifest.consent.version, acceptedAt: new Date().toISOString() } : manifest.grants?.consent,
+      capabilities: [...new Set([...(manifest.grants?.capabilities ?? []), ...(manifest.capabilities ?? [])])]
     };
   }
 
@@ -312,6 +330,9 @@ export class ExtensionRuntimeHost {
       if (!capabilities.has(capability)) {
         throw new Error(`Capability '${capability}' is required.`);
       }
+    };
+    const requireReadOutfits = (): void => {
+      if (!capabilities.has('tracking') && !capabilities.has('expressions')) throw new Error(`Capability 'expressions' is required.`);
     };
     const requireActive = (): void => {
       if (!resources.active) {
@@ -497,6 +518,28 @@ export class ExtensionRuntimeHost {
         stopAnimation: (): void => {
           requireCapability('expressions');
           deps.animations?.stop();
+        },
+        outfits: (): AvatarOutfitInfo[] => {
+          requireReadOutfits();
+          return deps.outfits?.list().map((outfit) => ({ ...outfit })) ?? [];
+        },
+        outfit: (): AvatarOutfitInfo | null => {
+          requireReadOutfits();
+          const current = deps.outfits?.current();
+          const worn = current ? deps.outfits?.list().find((outfit) => outfit.id === current) : undefined;
+          return worn ? { ...worn } : null;
+        },
+        wearOutfit: (idOrName: string): boolean => {
+          requireCapability('expressions');
+          requireActive();
+          if (typeof idOrName !== 'string' || !idOrName.trim()) throw new Error('wearOutfit() needs an outfit id or name.');
+          const outfit = findOutfit(deps.outfits?.list() ?? [], idOrName);
+          return outfit ? deps.outfits?.wear(outfit.id) ?? false : false;
+        },
+        takeOffOutfit: (): boolean => {
+          requireCapability('expressions');
+          requireActive();
+          return deps.outfits?.wear('') ?? false;
         }
       },
       scene: {

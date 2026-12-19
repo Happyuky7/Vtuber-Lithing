@@ -19,10 +19,12 @@ import type { VrmLoader } from '../../app/vrm-loader';
 import { createGesturePicker, gestureTriggerHtml, type GesturePicker } from '../../app/gesture-picker';
 import type { Translate, TranslationKey } from '../../locales';
 import { isMobile } from '../../android/platform';
+import { keyTakenBy, keyTakenMessage, provideKeyUses } from '../../app/key-registry';
 import { deletePropAssets, loadPropImage, pickPropImage, pickPropModel } from './assets';
 import { buildProp, type BuiltProp } from './builder';
-import { createProp, drinkTilt, PROP_TEMPLATES, referencedAssets, resetPropShape, type PropDefinition, type PropTemplate, type PropsSettings } from './model';
+import { createProp, drinkTilt, propsKeyUses, PROP_TEMPLATES, referencedAssets, resetPropShape, type PropDefinition, type PropTemplate, type PropsSettings } from './model';
 import { PropHolder } from './runtime';
+import { moduleButton, moduleSummary } from '../module-ui';
 
 export interface HandPropsDeps {
   renderer: AvatarRenderer;
@@ -91,6 +93,8 @@ export class HandProps {
   private gestureCooldown = 0;
   private preview?: Preview;
   private readonly keyHandler = (event: KeyboardEvent) => this.handleKey(event);
+  /** Takes B / N (or the keys chosen) out of the shared key check (key-registry.ts). */
+  private readonly unprovideKeys: () => void;
 
   constructor(private readonly deps: HandPropsDeps) {
     const { t } = deps;
@@ -142,6 +146,7 @@ export class HandProps {
     this.panelPicker = createGesturePicker(this.panel, t, readGesture, writeGesture);
     // Capture phase: a hotkey being recorded must not also reach the app's own shortcuts.
     window.addEventListener('keydown', this.keyHandler, true);
+    this.unprovideKeys = provideKeyUses('hand-props', () => propsKeyUses(this.props, { module: t('propsModuleName'), hold: t('propsHotkeyHold'), drink: t('propsHotkeyDrink') }));
     this.renderPanel();
     this.syncHolder();
   }
@@ -219,6 +224,7 @@ export class HandProps {
     this.close();
     window.clearTimeout(this.rebuildTimer);
     window.removeEventListener('keydown', this.keyHandler, true);
+    this.unprovideKeys();
     this.picker.dispose();
     this.panelPicker.dispose();
     this.holder.dispose();
@@ -269,7 +275,13 @@ export class HandProps {
       event.stopPropagation();
       const field = this.pendingHotkey;
       this.pendingHotkey = undefined;
-      if (event.key !== 'Escape') this.props[field] = event.key === 'Backspace' || event.key === 'Delete' ? '' : normalizeHotkey(event.key);
+      if (event.key !== 'Escape') {
+        const key = event.key === 'Backspace' || event.key === 'Delete' ? '' : normalizeHotkey(event.key);
+        // A key something else already uses is refused (key-registry.ts); the old key stays.
+        const owner = keyTakenBy(key, `props:${field}`);
+        if (owner) this.deps.setStatus(keyTakenMessage(this.t, owner), true);
+        else this.props[field] = key;
+      }
       this.persist();
       this.renderFields();
       this.renderPanel();
@@ -475,13 +487,13 @@ export class HandProps {
     const t = this.t;
     const items = this.props.items;
     this.panel.innerHTML = `
-      <summary>${t('propsModuleName')} <span class="module-badge">${t('official')}</span></summary>
+      ${moduleSummary(t('propsModuleName'), t('official'))}
       <p class="hint">${t(isMobile() ? 'propsInfoMobile' : 'propsInfo')}</p>
       ${items.length ? `<label>${t('propsActive')} <select data-props-active>${items.map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === this.props.activeId ? 'selected' : ''}>${escapeHtml(item.name)}</option>`).join('')}</select></label>
-      <div class="props-hand-switch" role="radiogroup" aria-label="${t('propsHand')}">${(['left', 'right'] as const).map((side) => `<button data-props-hand="${side}" class="${this.props.hand === side ? 'active' : ''}" aria-pressed="${this.props.hand === side}">${t(side === 'left' ? 'leftHand' : 'rightHand')}</button>`).join('')}</div>
+      <div class="props-hand-switch module-segmented" role="group" aria-label="${t('propsHand')}">${(['left', 'right'] as const).map((side) => `<button data-props-hand="${side}" class="${this.props.hand === side ? 'active' : ''}" aria-pressed="${this.props.hand === side}">${t(side === 'left' ? 'leftHand' : 'rightHand')}</button>`).join('')}</div>
       <div class="props-actions"><button class="primary" data-props-hold></button><button data-props-drink>${t('propsDrink')}</button></div>
-      <p class="props-keys">${!isMobile() && this.props.toggleHotkey ? `<kbd>${escapeHtml(this.props.toggleHotkey)}</kbd> ${t('propsHold')}` : ''} ${!isMobile() && this.props.drinkHotkey ? `<kbd>${escapeHtml(this.props.drinkHotkey)}</kbd> ${t('propsDrink')}` : ''} ${gestureTriggerHtml('props-hold', this.props.gesture, t, escapeHtml)}</p>` : `<p class="empty-state">${t('propsNoPropYet')}</p>`}
-      <button data-props-open>${t('propsOpenStudio')}</button>`;
+      <p class="props-keys module-keys">${!isMobile() && this.props.toggleHotkey ? `<kbd>${escapeHtml(this.props.toggleHotkey)}</kbd> ${t('propsHold')}` : ''} ${!isMobile() && this.props.drinkHotkey ? `<kbd>${escapeHtml(this.props.drinkHotkey)}</kbd> ${t('propsDrink')}` : ''} ${gestureTriggerHtml('props-hold', this.props.gesture, t, escapeHtml)}</p>` : `<p class="empty-state">${t('propsNoPropYet')}</p>`}
+      ${moduleButton('settings', t('propsOpenStudio'), 'data-props-open')}`;
     this.syncButtons();
   }
 

@@ -9,7 +9,7 @@
  * - `tracking`: read the avatar (`avatar.snapshot()`, `avatar.expressions()`).
  * - `controls`: sidebar panels (`ui.createPanel()`).
  * - `integration`: event bus, assets, scene objects, collisions.
- * - `expressions`: drive avatar expressions (`avatar.setExpression()`).
+ * - `expressions`: drive avatar expressions (`avatar.setExpression()`), animations and outfits (`avatar.wearOutfit()`).
  * - `network`: native HTTP to the local network and approved hosts (`network.request()`).
  * - `hotkeys`: system-wide keyboard shortcuts on desktop (`hotkeys.register()`).
  * - `overlay`: host-rendered floating elements and modals over the stage (`ui.overlay()`, `ui.modal()`).
@@ -87,6 +87,17 @@ export interface AvatarExpressionInfo {
   readonly name: string;
   /** `preset` for VRM presets (`happy`, `aa`, `blink`…), `custom` for model-specific ones. */
   readonly kind: 'preset' | 'custom';
+}
+
+/**
+ * An outfit the user made for the loaded VRM avatar (Avatar → Outfits): a named set of parts to
+ * hide or show. Outfits belong to one avatar; another avatar has its own.
+ */
+export interface AvatarOutfitInfo {
+  /** Stable id, kept when the user renames the outfit. */
+  readonly id: string;
+  /** The name the user gave it; empty when they gave none (the app then shows "Outfit N"). */
+  readonly name: string;
 }
 
 /** Positions in metres, rotations in radians (XYZ order). */
@@ -325,6 +336,19 @@ export interface VtuberTrackingExtensionApi {
     playAnimation(name: string, options?: { loop?: boolean }): boolean;
     /** Requires `expressions`. Fades the playing animation out. */
     stopAnimation(): void;
+    /** Requires `tracking` or `expressions`. The loaded VRM avatar's outfits, in the user's order. Since SDK 1.2.0. */
+    outfits(): AvatarOutfitInfo[];
+    /** Requires `tracking` or `expressions`. The outfit being worn, or null for the avatar as authored. Since SDK 1.2.0. */
+    outfit(): AvatarOutfitInfo | null;
+    /**
+     * Requires `expressions`. Wears an outfit, found by id or else by name (case-insensitive), as if
+     * the user had clicked it (the choice is saved with the avatar, and wearing the outfit already
+     * on changes nothing). Returns false when there is no such outfit or no VRM avatar on the stage.
+     * Listen to `outfit-change` to learn when the user or anything else changes it. Since SDK 1.2.0.
+     */
+    wearOutfit(idOrName: string): boolean;
+    /** Requires `expressions`. Takes the outfit off: the avatar as authored. False when no VRM avatar is on the stage. Since SDK 1.2.0. */
+    takeOffOutfit(): boolean;
   };
   /** Requires `integration`. Objects are removed automatically when the extension stops. */
   readonly scene: {
@@ -404,6 +428,17 @@ export interface HandGestureEvent {
   confidence: number;
 }
 
+/**
+ * Payload of `outfit-change` (since SDK 1.2.0): the worn outfit changed, by the user, a key, a
+ * stream rule or an extension, or another avatar was loaded with a different one.
+ */
+export interface OutfitChangeEvent {
+  /** The outfit now worn; null for the avatar as authored. */
+  outfit: AvatarOutfitInfo | null;
+  /** The outfit worn before; null for the avatar as authored. */
+  previous: AvatarOutfitInfo | null;
+}
+
 /** Events the application emits on the shared bus, with their payloads. */
 export interface HostEventMap {
   'avatar-before-load': AvatarLoadEvent;
@@ -415,6 +450,7 @@ export interface HostEventMap {
   'app-suspend': Record<string, never>;
   'app-resume': Record<string, never>;
   'hand-gesture': HandGestureEvent;
+  'outfit-change': OutfitChangeEvent;
 }
 
 export type HostEventName = keyof HostEventMap;

@@ -3,6 +3,7 @@ import type { AvatarRenderer } from '../app/renderer';
 import type { VrmLoader } from '../app/vrm-loader';
 import type { Translate } from '../locales';
 import { SDK_VERSION } from '../sdk/version';
+import { moduleSummary } from './module-ui';
 
 const counterKey = 'kyntrum-sdk-example-counter';
 
@@ -16,12 +17,12 @@ export class ExtensionSdkExplorer {
     this.panel.className = 'sdk-panel';
     this.panel.dataset.panel = 'modules';
     this.panel.hidden = !document.querySelector('[data-sidebar-tab="modules"]')?.classList.contains('active');
-    this.panel.innerHTML = `<summary>Vtuber Tracking SDK Explorer <span class="module-badge">SDK ${SDK_VERSION}</span></summary>
+    this.panel.innerHTML = `${moduleSummary('Vtuber Tracking SDK Explorer', `SDK ${SDK_VERSION}`)}
       <p class="hint">${t('extensionSdkInfo')}</p>
       <div class="sdk-capabilities">
         <span>manifest.json</span><span>UI panels</span><span>i18n</span><span>Scene API</span><span>Avatar snapshot</span><span>Events</span><span>Storage</span><span>Expressions</span><span>Network</span><span>Hotkeys</span><span>Overlays</span><span>Dependencies</span><span>ESM entry</span>
       </div>
-      <h4>${t('sdkExampleStructure')}</h4><pre>my-extension/
+      <h4 class="module-heading">${t('sdkExampleStructure')}</h4><pre>my-extension/
 ├── manifest.json
 ├── dist/
 │   └── index.js
@@ -33,16 +34,27 @@ export class ExtensionSdkExplorer {
     ├── es.json
     ├── pt.json
     └── ja.json</pre>
-      <h4>${t('sdkLiveExamples')}</h4>
-      <div class="sdk-actions"><button data-sdk-scene>${t('sdkSceneExample')}</button><button data-sdk-avatar>${t('sdkAvatarExample')}</button><button data-sdk-event>${t('sdkEventExample')}</button><button data-sdk-storage>${t('sdkStorageExample')}</button></div>
-      <output data-sdk-output>${t('sdkReady')}</output>
-      <h4>manifest.json</h4><pre>{
+      <h4 class="module-heading">${t('sdkLiveExamples')}</h4>
+      <div class="sdk-actions module-add-grid"><button data-sdk-scene>${t('sdkSceneExample')}</button><button data-sdk-avatar>${t('sdkAvatarExample')}</button><button data-sdk-event>${t('sdkEventExample')}</button><button data-sdk-storage>${t('sdkStorageExample')}</button></div>
+      <output class="module-output" data-sdk-output>${t('sdkReady')}</output>
+      <h4 class="module-heading">manifest.json</h4><pre>{
+  "$schema": "./node_modules/vtuber-lithing-sdk/manifest.schema.json",
+  "manifestVersion": 1,
   "id": "com.example.my-module",
+  "name": "My module",
+  "version": "1.0.0",
   "type": "plugin",
+  "sdkVersion": "1.2.0",
+  "entry": "dist/index.js",
+  "locales": "locales",
+  "author": { "name": "Your Name", "url": "https://example.com" },
+  "homepage": "https://example.com/my-module",
+  "license": "MIT",
+  "icon": "assets/icon.svg",
   "capabilities": ["controls", "integration"],
   "dependencies": []
 }</pre>
-      <h4>Runtime</h4><pre>export const extension = {
+      <h4 class="module-heading">Runtime</h4><pre>export const extension = {
   activate(api) {
     const panel = api.ui.createPanel('My module');
     const title = api.i18n.t('panel.title');
@@ -61,7 +73,7 @@ export class ExtensionSdkExplorer {
     };
   }
 };</pre>
-      <p class="sdk-warning">${t('sdkBundledNotice')}</p>`;
+      <p class="sdk-warning hint">${t('sdkBundledNotice')}</p>`;
     document.querySelector('.sidebar')?.append(this.panel);
     window.addEventListener('kyntrum:sdk-example', this.exampleEvent);
     this.panel.addEventListener('click', (event) => this.onClick(event));

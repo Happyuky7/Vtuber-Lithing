@@ -6,6 +6,7 @@ import { isStudioExpression, STUDIO_PREVIEW_EXPRESSION } from './custom-expressi
 import type { LightingMode } from './lighting-presets';
 import type { AvatarRenderer } from './renderer';
 import { defaultSettings, type AvatarTransform, type CameraFraming, type LightingSettings } from './settings';
+import { normalizedAxisSign, relaxedArmPose } from './vrm-axes';
 
 export interface AvatarExpressionInfo {
   name: string;
@@ -371,13 +372,8 @@ export class VrmLoader {
     if (!humanoid) return;
     humanoid.resetNormalizedPose();
     // A gentle A-pose avoids displaying the rig's authoring T-pose while keeping the model portable.
-    const halfAngle = THREE.MathUtils.degToRad(this.restArmAngle) / 2;
-    humanoid.setNormalizedPose({
-      leftUpperArm: { rotation: [0, 0, Math.sin(halfAngle), Math.cos(halfAngle)] },
-      rightUpperArm: { rotation: [0, 0, -Math.sin(halfAngle), Math.cos(halfAngle)] },
-      leftLowerArm: { rotation: [0, 0, Math.sin(Math.PI / 40), Math.cos(Math.PI / 40)] },
-      rightLowerArm: { rotation: [0, 0, -Math.sin(Math.PI / 40), Math.cos(Math.PI / 40)] }
-    });
+    // Written for VRM 0.x axes; VRM 1.0 rigs face the other way (see vrm-axes.ts), else the arms go up.
+    humanoid.setNormalizedPose(relaxedArmPose(this.restArmAngle, normalizedAxisSign(vrm)));
   }
 
   private smoothGeometryNormals(vrm: VRM): void {

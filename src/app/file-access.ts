@@ -19,6 +19,7 @@ import { loadApplicationSettings } from './app-settings';
 import { loadProfiles } from './profiles';
 import { loadSettings, type AppSettings } from './settings';
 import { askConfirm } from './notice';
+import { configFilePaths } from '../pngtuber/sprite-set';
 
 export type FileKind = 'avatar' | 'model' | 'image' | 'background' | 'animation';
 export type FileStatus = 'ok' | 'missing' | 'unknown';
@@ -190,8 +191,8 @@ export function savedFilePaths(): string[] {
     for (let index = 0; index < localStorage.length; index++) {
       const key = localStorage.key(index);
       if (!key?.startsWith(pngTuberConfigPrefix)) continue;
-      const config = JSON.parse(localStorage.getItem(key) ?? '{}') as { paths?: Record<string, unknown> };
-      for (const path of Object.values(config.paths ?? {})) add(path);
+      // Expression sets and accessories (1.2.0) point at files too.
+      for (const path of configFilePaths(JSON.parse(localStorage.getItem(key) ?? '{}') ?? {})) add(path);
     }
   } catch { /* same */ }
   return [...paths];

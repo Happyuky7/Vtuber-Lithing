@@ -1,0 +1,66 @@
+/* First-run assistant (experimental): first-run-assistant-view.ts. The dialog borrows the
+   tutorial's look (.tutorial-dialog); motion is cut by the global reduced-motion rule. */
+.fra-modal { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 24px; background: rgba(7,9,14,.78); backdrop-filter: blur(6px); }
+.fra-modal[hidden] { display: none; }
+/* Camera, microphone and calibrate: the avatar must stay in view behind the dialog. */
+.fra-modal.fra-see-through { place-items: end; background: rgba(7,9,14,.18); backdrop-filter: none; }
+.fra-dialog { width: min(540px, 100%); max-height: calc(100vh - 48px); overflow: auto; }
+.fra-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+.fra-step-label { color: var(--accent-text); font-size: calc(12px * var(--text-scale, 1)); font-weight: 700; }
+.fra-close { min-width: 34px; padding: 4px 9px; border-color: transparent; background: transparent; color: #9ba7ba; font-size: calc(18px * var(--text-scale, 1)); line-height: 1; }
+.fra-progress { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; margin-bottom: 16px; }
+.fra-progress span { height: 4px; border-radius: 4px; background: #343c4b; }
+.fra-progress span.active { background: var(--accent-hover); }
+.fra-body h1 { margin: 4px 0 12px; font-size: calc(23px * var(--text-scale, 1)); }
+.fra-body h1:focus { outline: none; }
+.fra-body p { color: #b5becc; font-size: calc(14px * var(--text-scale, 1)); line-height: 1.6; }
+.fra-body .hint { color: #8f9bb0; font-size: calc(12px * var(--text-scale, 1)); }
+.fra-body .fra-action { width: auto; min-width: 200px; margin: 6px 0; }
+.fra-body .vs-select { width: 100%; max-width: none; }
+.fra-kinds { display: grid; gap: 8px; margin-top: 12px; }
+.fra-kind { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; margin: 0; padding: 11px 12px; border: 1px solid #384153; border-radius: 9px; background: #121720; cursor: pointer; }
+.fra-kind:has(input:checked) { border-color: var(--accent-hover); background: var(--accent-deep, #16303a); }
+.fra-kind:has(input:focus-visible) { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+.fra-kind input { margin-top: 3px; accent-color: var(--accent-hover); }
+.fra-kind strong { display: block; color: #e9edf5; font-size: calc(14px * var(--text-scale, 1)); }
+.fra-kind small { display: block; margin-top: 3px; color: #929eb1; font-size: calc(12px * var(--text-scale, 1)); line-height: 1.45; }
+.fra-current { padding: 8px 10px; border-radius: 7px; background: #121720; }
+.fra-notice { color: #ffb4bc !important; }
+.fra-status { min-height: 1.4em; color: #c5cbd8 !important; }
+.fra-status.ok { color: #76d49d !important; }
+.fra-status.ok::before { content: '✓ '; }
+.fra-meter { height: 8px; margin: 8px 0 2px; overflow: hidden; border-radius: 8px; background: #252c38; }
+.fra-meter span { display: block; width: 0; height: 100%; border-radius: inherit; background: #6b778b; transition: width .1s linear; }
+.fra-meter.hearing span { background: #76d49d; }
+.fra-links { display: flex; flex-wrap: wrap; gap: 14px; margin: 4px 0 10px; font-size: calc(13px * var(--text-scale, 1)); }
+.fra-links a { color: var(--accent-text); }
+.fra-tips { display: grid; gap: 10px; margin: 0 0 12px; padding-left: 20px; color: #b5becc; font-size: calc(14px * var(--text-scale, 1)); line-height: 1.55; }
+.fra-tips label { margin-top: 8px; }
+.fra-dismiss { margin: 14px 0; }
+.fra-dialog .fra-footer { display: grid; grid-template-columns: auto auto 1fr; gap: 9px; }
+.fra-footer [data-fra-next] { grid-column: 3; width: 100%; }
+.fra-footer [hidden] { display: none; }
+/* Desktop: .tutorial-dialog has no padding of its own there (its parts carry it), so the
+   assistant's parts need the same insets; the body scrolls when the window is short. */
+:root:not([data-platform="mobile"]) .fra-dialog {
+  & .fra-head { margin: 0; padding: 16px 20px 0 24px; }
+  & .fra-progress { margin: 10px 24px 0; }
+  & .fra-body { min-height: 0; padding: 16px 24px 4px; overflow: auto; }
+  & #fra-previous:disabled { visibility: hidden; }
+}
+
+@media (max-width: 700px) {
+  .fra-modal { padding: 7px; }
+  .fra-dialog { max-height: calc(100vh - 14px); padding: 15px; }
+  .fra-body h1 { font-size: calc(20px * var(--text-scale, 1)); }
+}
+
+/* Android: a sheet along the bottom edge, clear of the system bars; the avatar shows above it. */
+:root[data-platform="mobile"] .fra-modal { padding: 0; place-items: end stretch; }
+:root[data-platform="mobile"] .fra-dialog { width: 100%; max-height: 82vh; padding: 18px 16px calc(var(--m-safe-bottom, 0px) + 14px); border-radius: 16px 16px 0 0; }
+:root[data-platform="mobile"] .fra-modal.fra-see-through .fra-dialog { max-height: 60vh; }
+:root[data-platform="mobile"] .fra-footer button, :root[data-platform="mobile"] .fra-action { min-height: 46px; }
+:root[data-platform="mobile"] .fra-body .fra-action { width: 100%; }
+:root[data-platform="mobile"] #open-first-run-assistant { margin-top: 8px; }
+/* No bottom tabs under the sheet (as for the tutorial). */
+:root[data-platform="mobile"] body:has(.fra-modal:not([hidden])) .m-home-nav { display: none !important; }

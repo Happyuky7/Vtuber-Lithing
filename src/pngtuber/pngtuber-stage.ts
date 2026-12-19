@@ -1,5 +1,28 @@
 import type { TrackingData } from '../app/face-tracker';
-import { resolveSprite, type SpriteImages } from './sprite-set';
+import { headFollowTarget, restingHead, stepHeadFollow, type HeadOffset } from './head-follow';
+import { resolveSprite, type PngAccessory, type PngExpression, type SpriteImages } from './sprite-set';
+import { pickVowelFrame, type PngVowel, type VowelFrames } from './vowel-mouth';
+
+/** Decoded vowel frames for the base set. */
+export type VowelImages = Partial<Record<PngVowel, VowelFrames<HTMLImageElement>>>;
+
+/** An accessory ready to draw: its settings plus the decoded image. */
+export interface AccessoryLayer {
+  accessory: PngAccessory;
+  image: HTMLImageElement;
+}
+
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  size: number;
+  spin: number;
+  glyph: string;
+  color: string;
+}
 
 /**
  * Draws the sprite set on a plain 2D canvas.
@@ -22,7 +45,25 @@ export interface PngTuberOptions {
   /** Position as a fraction of the stage, 0 being centred. */
   offsetX: number;
   offsetY: number;
+  /** Follow the head with the camera (experimental, 1.2.0). Off for rigs saved before. */
+  headFollow: boolean;
+  /** Largest tilt in degrees. */
+  headTilt: number;
+  /** Largest shift as a fraction of the sprite's drawn size. */
+  headShift: number;
+  /** 0 follows at once, 1 eases slowly. */
+  headSmoothing: number;
+  /** Vowel mouths from the microphone (experimental, 1.2.0). Off for rigs saved before. */
+  vowelMouths: boolean;
+  /** Seconds a new vowel has to be heard before the mouth changes. */
+  vowelHold: number;
+  /** Scales the expected formants: lower for a deep voice, higher for a high one. */
+  vowelVoice: number;
+  /** Auto voice (1.2.0): set vowelVoice from the pitch of the first seconds of speech. */
+  vowelVoiceAuto: boolean;
 }
+
+interface Box { left: number; top: number; width: number; height: number; }
 
 export const defaultPngTuberOptions: PngTuberOptions = {
   threshold: 0.12,
@@ -31,10 +72,28 @@ export const defaultPngTuberOptions: PngTuberOptions = {
   blinkEvery: 3.6,
   scale: 0.85,
   offsetX: 0,
-  offsetY: 0
+  offsetY: 0,
+  headFollow: false,
+  headTilt: 12,
+  headShift: 0.06,
+  headSmoothing: 0.5,
+  vowelMouths: false,
+  vowelHold: 0.08,
+  vowelVoice: 1,
+  vowelVoiceAuto: true
 };
 
+/** Where the sprite turns about, as a fraction of its height from the top: low, like a neck. */
+const HEAD_PIVOT = 0.85;
+
 const BLINK_DURATION = 0.11;
+/** A reaction jump: seconds in the air and peak height as a fraction of the sprite height. */
+const JUMP_DURATION = 0.55;
+const JUMP_HEIGHT = 0.16;
+const PARTICLE_LIFE = 1.6;
+const MAX_PARTICLES = 160;
+const particleGlyphs = ['★', '♥', '♪', '✦'];
+const particleColors = ['#ffd45e', '#ff7aa8', '#8fd3ff', '#b78cff', '#7dffb0'];
 
 export class PngTuberStage {
   private canvas?: HTMLCanvasElement;
@@ -49,6 +108,17 @@ export class PngTuberStage {
 
   private options: PngTuberOptions = { ...defaultPngTuberOptions };
 
+  // Experimental 1.2.0 modules. All empty by default, which draws exactly as before.
+  private expressionImages: Partial<Record<PngExpression, SpriteImages>> = {};
+  private expression: PngExpression | undefined;
+  private accessories: AccessoryLayer[] = [];
+  private jumpTime = -1;
+  private particles: Particle[] = [];
+  private pendingBursts = 0;
+  private head: HeadOffset = { ...restingHead };
+  private vowelImages: VowelImages = {};
+  private vowel: PngVowel | undefined;
+
   constructor(private readonly host: HTMLElement) {}
 
   get ready(): boolean {
@@ -59,6 +129,40 @@ export class PngTuberStage {
     this.images = images;
     if (this.ready) this.ensureCanvas();
     this.resize();
+  }
+
+  /** Sprite sets per emotion; an emotion without an idle image is ignored. */
+  setExpressionImages(images: Partial<Record<PngExpression, SpriteImages>>): void {
+    this.expressionImages = images;
+  }
+
+  /** The emotion shown, or undefined for the base set. */
+  setExpression(expression: PngExpression | undefined): void {
+    this.expression = expression;
+  }
+
+  /** Talking frames per vowel for the base set (experimental). */
+  setVowelImages(images: VowelImages): void {
+    this.vowelImages = images;
+  }
+
+  /** The vowel heard now, or undefined for the normal talking frame. */
+  setVowel(vowel: PngVowel | undefined): void {
+    this.vowel = vowel;
+  }
+
+  setAccessories(layers: AccessoryLayer[]): void {
+    this.accessories = layers;
+  }
+
+  /** A hop, for stream reactions. Restarts if one is under way. */
+  jump(): void {
+    this.jumpTime = 0;
+  }
+
+  /** A burst of particles from the sprite, for stream reactions. */
+  burst(count = 26): void {
+    this.pendingBursts += count;
   }
 
   private ensureCanvas(): void {
@@ -91,8 +195,9 @@ export class PngTuberStage {
   /**
    * @param mouthLevel Smoothed microphone level, 0..1.
    * @param tracking   Face tracking, used for real blinks when a camera is on.
+   * @param head       The head pose for Follow the head, or undefined while no camera tracks it.
    */
-  update(delta: number, mouthLevel: number, tracking: TrackingData, options: PngTuberOptions): void {
+  update(delta: number, mouthLevel: number, tracking: TrackingData, options: PngTuberOptions, head?: TrackingData): void {
     this.options = options;
     if (!this.ready || !this.context || !this.canvas) return;
 
@@ -121,7 +226,13 @@ export class PngTuberStage {
     const targetBob = talking ? (0.55 + 0.45 * Math.sin(this.talkPhase)) * mouthLevel : 0;
     this.bob += (targetBob - this.bob) * Math.min(1, delta * 18);
 
-    const sprite = resolveSprite(this.images, talking, blinking);
+    const emotion = this.expression ? this.expressionImages[this.expression] : undefined;
+    // An emotion degrades within its own set (its idle stands in for a missing frame), so the
+    // face never flips back to neutral mid-sentence; without its idle the base set is used.
+    // Vowel mouths belong to the base set: an emotion keeps its own talking frames. A vowel
+    // without an image (or none heard yet) uses the normal talking frame.
+    const vowelSprite = !emotion?.idle && talking && options.vowelMouths ? pickVowelFrame(this.vowelImages, this.vowel, blinking, this.images.talkBlink) : undefined;
+    const sprite = vowelSprite ?? (emotion?.idle ? resolveSprite(emotion, talking, blinking) : resolveSprite(this.images, talking, blinking));
     if (!sprite) return;
 
     const width = this.canvas.width / (this.context.getTransform().a || 1);
@@ -133,18 +244,99 @@ export class PngTuberStage {
     const drawHeight = sprite.naturalHeight * fit;
     // Squash slightly as it rises, so the bounce has weight.
     const squash = 1 - this.bob * 0.06;
-    const lift = this.bob * options.bounce * drawHeight;
+    let lift = this.bob * options.bounce * drawHeight;
+    if (this.jumpTime >= 0) {
+      this.jumpTime += delta;
+      if (this.jumpTime >= JUMP_DURATION) this.jumpTime = -1;
+      else lift += Math.sin((this.jumpTime / JUMP_DURATION) * Math.PI) * JUMP_HEIGHT * drawHeight;
+    }
+
+    // Follow the head: off, it stays exactly at rest; without tracking it eases back to rest.
+    this.head = options.headFollow
+      ? stepHeadFollow(this.head, headFollowTarget(head, { tilt: options.headTilt, shift: options.headShift, smoothing: options.headSmoothing }), delta, options.headSmoothing)
+      : restingHead; // Never written to (stepHeadFollow returns a new offset): no allocation per frame while off.
+
+    const box: Box = {
+      left: (width - drawWidth) / 2 + options.offsetX * width + this.head.shiftX * drawWidth,
+      top: (height - drawHeight * squash) / 2 - lift + options.offsetY * height + this.head.shiftY * drawHeight,
+      width: drawWidth,
+      height: drawHeight * squash
+    };
 
     this.context.save();
     this.context.imageSmoothingQuality = 'high';
-    this.context.drawImage(
-      sprite,
-      (width - drawWidth) / 2 + options.offsetX * width,
-      (height - drawHeight * squash) / 2 - lift + options.offsetY * height,
-      drawWidth,
-      drawHeight * squash
-    );
+    if (this.head.tilt) {
+      // Sprite and accessories turn together, so the accessories stay where they were placed on it.
+      const pivotX = box.left + box.width / 2;
+      const pivotY = box.top + box.height * HEAD_PIVOT;
+      this.context.translate(pivotX, pivotY);
+      this.context.rotate((this.head.tilt * Math.PI) / 180);
+      this.context.translate(-pivotX, -pivotY);
+    }
+    this.drawAccessories(true, box);
+    this.context.drawImage(sprite, box.left, box.top, box.width, box.height);
+    this.drawAccessories(false, box);
     this.context.restore();
+
+    this.updateParticles(delta, box);
+  }
+
+  private drawAccessories(behind: boolean, box: Box): void {
+    const context = this.context;
+    if (!context) return;
+    for (const { accessory, image } of this.accessories) {
+      if (!accessory.visible || accessory.behind !== behind || !image.naturalWidth) continue;
+      const width = box.width * accessory.scale;
+      const height = width * (image.naturalHeight / image.naturalWidth);
+      context.save();
+      context.translate(box.left + box.width * (0.5 + accessory.x), box.top + box.height * (0.5 + accessory.y));
+      context.rotate((accessory.rotation * Math.PI) / 180);
+      context.drawImage(image, -width / 2, -height / 2, width, height);
+      context.restore();
+    }
+  }
+
+  private updateParticles(delta: number, box: Box): void {
+    const context = this.context;
+    if (!context) return;
+    for (; this.pendingBursts > 0 && this.particles.length < MAX_PARTICLES; this.pendingBursts--) {
+      const angle = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 0.9;
+      const speed = box.height * (0.6 + Math.random() * 0.7);
+      this.particles.push({
+        x: box.left + box.width * (0.3 + Math.random() * 0.4),
+        y: box.top + box.height * (0.25 + Math.random() * 0.2),
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: PARTICLE_LIFE * (0.7 + Math.random() * 0.3),
+        size: Math.max(10, box.height * (0.04 + Math.random() * 0.04)),
+        spin: (Math.random() - 0.5) * 4,
+        glyph: particleGlyphs[Math.floor(Math.random() * particleGlyphs.length)],
+        color: particleColors[Math.floor(Math.random() * particleColors.length)]
+      });
+    }
+    this.pendingBursts = 0;
+    if (!this.particles.length) return;
+    const gravity = box.height * 1.4;
+    context.save();
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    this.particles = this.particles.filter((particle) => {
+      particle.life -= delta;
+      if (particle.life <= 0) return false;
+      particle.vy += gravity * delta;
+      particle.x += particle.vx * delta;
+      particle.y += particle.vy * delta;
+      context.globalAlpha = Math.min(1, particle.life / (PARTICLE_LIFE * 0.4));
+      context.fillStyle = particle.color;
+      context.font = `${Math.round(particle.size)}px sans-serif`;
+      context.save();
+      context.translate(particle.x, particle.y);
+      context.rotate(particle.spin * (PARTICLE_LIFE - particle.life));
+      context.fillText(particle.glyph, 0, 0);
+      context.restore();
+      return true;
+    });
+    context.restore();
   }
 
   /**
@@ -176,6 +368,15 @@ export class PngTuberStage {
     this.canvas = undefined;
     this.context = undefined;
     this.images = {};
+    this.expressionImages = {};
+    this.expression = undefined;
+    this.accessories = [];
+    this.jumpTime = -1;
+    this.particles = [];
+    this.pendingBursts = 0;
+    this.head = { ...restingHead };
+    this.vowelImages = {};
+    this.vowel = undefined;
     document.body.classList.remove('pngtuber-active');
   }
 }

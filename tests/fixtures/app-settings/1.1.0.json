@@ -1,0 +1,104 @@
+{
+  "appVersion": "1.1.0",
+  "source": "commit 534c59b (\"1.1.0: the version the app shows\"): defaultApplicationSettings plus user changes and a calibration profile",
+  "settings": {
+    "locale": "ja",
+    "autoSave": true,
+    "profilePreviewsEnabled": true,
+    "confirmProfileDelete": true,
+    "enableExtensions": true,
+    "resetHotkey": "R",
+    "streamHotkey": "F8",
+    "toggleUiHotkey": "F9",
+    "centerHotkey": "C",
+    "calibrateHotkey": "K",
+    "calibrationProfileHotkey": "P",
+    "renderPowerPreference": "high-performance",
+    "streamResolution": "1280x720",
+    "accentTheme": "purple",
+    "tutorialCompleted": true,
+    "trackingDeviceName": "",
+    "graphicsAdapterName": "",
+    "checkForUpdates": false,
+    "updateChannel": "beta",
+    "lastUpdateCheck": 0,
+    "skippedUpdateVersion": "1.0.1",
+    "phoneCameraEnabled": true,
+    "phoneCameraPort": 47900,
+    "phoneCameraAutoStart": true,
+    "phoneCameraQuality": "phone",
+    "vtubeStudioPort": 8001,
+    "vtubeStudioToken": "",
+    "copyImportedFiles": true,
+    "showDebugTools": true,
+    "warnBeforeCameraImage": true,
+    "hardwareSurvey": "no",
+    "hardwareSurveyLastSent": 0,
+    "hardwareSurveyLastHash": "",
+    "calibrationProfiles": [
+      {
+        "id": "night-1",
+        "name": "Night + glasses",
+        "updatedAt": 1764500000000,
+        "version": 1,
+        "data": {
+          "eyeCalibration": {
+            "right": {
+              "blink": {
+                "open": 0.1,
+                "closed": 0.8
+              },
+              "gap": {
+                "open": 0.3,
+                "closed": 0.05
+              },
+              "iris": {
+                "open": 0.9,
+                "closed": 0.2
+              }
+            },
+            "left": {
+              "blink": {
+                "open": 0.12,
+                "closed": 0.82
+              },
+              "gap": {
+                "open": 0.31,
+                "closed": 0.06
+              },
+              "iris": {
+                "open": 0.88,
+                "closed": 0.22
+              }
+            },
+            "capturedAt": 1764000000000
+          },
+          "gazeCalibration": null,
+          "gazeAuto": true,
+          "eyeOpenness": 0.6,
+          "glassesTrackingMode": true,
+          "lowLightMode": true,
+          "highLightMode": false,
+          "trackingStability": 0.85,
+          "keepCameraFrameRate": false,
+          "tongueLevels": {
+            "inLevel": 0.1,
+            "outLevel": 0.5
+          },
+          "cheekLevels": {
+            "relaxedLevel": 0.2,
+            "puffedLevel": 0.9
+          }
+        }
+      }
+    ],
+    "activeCalibrationProfile": "night-1",
+    "reduceMotion": "on",
+    "interfaceScale": 100,
+    "textScale": 125,
+    "highContrast": false,
+    "alwaysShowFocus": false,
+    "underlineLinks": false,
+    "haptics": true
+  }
+}

@@ -5,6 +5,7 @@ import { ARTICULATION_SIZE, CANONICAL_POSES, clampArticulation, type HandArticul
 import type { GestureBinding } from './settings';
 import { ExpressionMapper, resolveExpressionName, type Blendshapes, type ExpressionMappingSettings, type MappingSignal } from './expression-mapping';
 import { STUDIO_PREVIEW_EXPRESSION } from './custom-expressions';
+import { normalizedAxisSign, setVrm0Rotation } from './vrm-axes';
 
 export type Expression = string;
 
@@ -145,19 +146,21 @@ export class AvatarController {
     const upperChest = vrm.humanoid?.getNormalizedBoneNode('upperChest');
     const neck = vrm.humanoid?.getNormalizedBoneNode('neck');
     const head = vrm.humanoid?.getNormalizedBoneNode('head');
+    // The poses below are written for VRM 0.x axes: X (pitch) and Z (roll, sideways) turn the other way on VRM 1.0.
+    const sign = normalizedAxisSign(vrm);
     if (hips) {
       if (this.hipsRest?.vrm !== vrm) this.hipsRest = { vrm, position: hips.position.clone() };
       const rest = this.hipsRest.position;
-      hips.position.set(rest.x + sway * 0.035, rest.y + Math.min(0, rise) * 0.015, rest.z + leanIn * 0.01);
-      hips.rotation.set(bodyPitch * 0.006 + leanPitch * 0.1, bodyYaw * 0.15, -bodyRoll * 0.008 + swayRoll * 0.15, 'YXZ');
+      hips.position.set(rest.x + sign * sway * 0.035, rest.y + Math.min(0, rise) * 0.015, rest.z + sign * leanIn * 0.01);
+      setVrm0Rotation(hips, sign, bodyPitch * 0.006 + leanPitch * 0.1, bodyYaw * 0.15, -bodyRoll * 0.008 + swayRoll * 0.15, 'YXZ');
     }
-    if (spine) spine.rotation.set(bodyPitch * 0.02 + leanPitch * 0.35, bodyYaw * 0.2, -bodyRoll * 0.018 + swayRoll * 0.35, 'YXZ');
-    if (chest) spineAwareRotation(chest, bodyPitch * 0.055 + leanPitch * 0.3, bodyYaw * 0.25, -bodyRoll * 0.035 + swayRoll * 0.3);
-    if (upperChest) spineAwareRotation(upperChest, bodyPitch * 0.04 + leanPitch * 0.25, bodyYaw * 0.15, -bodyRoll * 0.03 + swayRoll * 0.2);
+    if (spine) setVrm0Rotation(spine, sign, bodyPitch * 0.02 + leanPitch * 0.35, bodyYaw * 0.2, -bodyRoll * 0.018 + swayRoll * 0.35, 'YXZ');
+    if (chest) setVrm0Rotation(chest, sign, bodyPitch * 0.055 + leanPitch * 0.3, bodyYaw * 0.25, -bodyRoll * 0.035 + swayRoll * 0.3, 'YXZ');
+    if (upperChest) setVrm0Rotation(upperChest, sign, bodyPitch * 0.04 + leanPitch * 0.25, bodyYaw * 0.15, -bodyRoll * 0.03 + swayRoll * 0.2, 'YXZ');
     // Give most of the sway back at the neck so the head stays near upright,
     // as a real body does when shifting its weight.
-    if (neck) neck.rotation.set(headPitch * 0.22 - leanPitch * 0.45, headYaw * 0.22, -trackedRoll * 0.18 - swayRoll * 0.45, 'YXZ');
-    if (head) head.rotation.set(headPitch * 0.62 - leanPitch * 0.25, headYaw * 0.72, -trackedRoll * 0.65 - swayRoll * 0.25, 'YXZ');
+    if (neck) setVrm0Rotation(neck, sign, headPitch * 0.22 - leanPitch * 0.45, headYaw * 0.22, -trackedRoll * 0.18 - swayRoll * 0.45, 'YXZ');
+    if (head) setVrm0Rotation(head, sign, headPitch * 0.62 - leanPitch * 0.25, headYaw * 0.72, -trackedRoll * 0.65 - swayRoll * 0.25, 'YXZ');
     const expressions = vrm.expressionManager;
     if (!expressions) return;
     const mappingStart = performance.now();
@@ -316,6 +319,22 @@ export class AvatarController {
     for (const expression of expressions) if (expression !== 'neutral') this.manualExpressions.add(expression);
   }
 
+  /**
+   * How strongly `name` shows now (0-1), for VRChat's expression mappings: the
+   * avatar's own weight after apply() (tracking, hotkeys, gestures and extensions
+   * together), or without a VRM the user's and the extensions' expressions.
+   */
+  expressionLevel(vrm: VRM | undefined, name: Expression): number {
+    const manager = vrm?.expressionManager;
+    if (vrm && manager) {
+      const resolved = this.resolveTarget(vrm, name);
+      return resolved ? clamp(manager.getValue(resolved) ?? 0) : 0;
+    }
+    let level = this.manualExpressions.has(name) ? 1 : 0;
+    for (const owned of this.extensionExpressions.values()) level = Math.max(level, owned.get(name) ?? 0);
+    return level;
+  }
+
   reset(): void {
     this.manualExpressions.clear();
     this.smoothed = { ...neutral };
@@ -360,6 +379,7 @@ export class AvatarController {
 
   applyHands(vrm: VRM, hands: readonly HandPose[], restArmAngle = 68, sensitivity = 1, depthSensitivity = 1, movementRange = 1.35, fingerOptions: FingerOptions = defaultFingerOptions, delta = 1 / 60): void {
     const frame = armFrame(vrm);
+    const sign = normalizedAxisSign(vrm);
     // Frame-rate independent easing (the time constants match the per-frame
     // blends this used at 60 FPS). A lost hand is held by the tracker for a
     // moment, then its arm eases down over about half a second; a hand found
@@ -428,8 +448,9 @@ export class AvatarController {
         state.weight = THREE.MathUtils.lerp(state.weight, 0, ease(0.16));
       }
       if (!upperArm || !lowerArm) continue;
-      upperArm.rotation.set(0, 0, direction * THREE.MathUtils.degToRad(restArmAngle));
-      lowerArm.rotation.set(0, 0, direction * Math.PI / 20);
+      // The relaxed arm, in VRM 0.x axes (see vrm-axes.ts): about Z, down from the T-pose.
+      setVrm0Rotation(upperArm, sign, 0, 0, direction * THREE.MathUtils.degToRad(restArmAngle));
+      setVrm0Rotation(lowerArm, sign, 0, 0, direction * Math.PI / 20);
       if (frame && handBone && state.weight > 0.002) {
         const restUpper = scratchRestUpper.copy(upperArm.quaternion);
         const restLower = scratchRestLower.copy(lowerArm.quaternion);
@@ -753,10 +774,6 @@ function aimBone(bone: THREE.Object3D, child: THREE.Object3D, point: THREE.Vecto
   const parentRotation = bone.parent.getWorldQuaternion(new THREE.Quaternion());
   const localTurn = parentRotation.clone().invert().multiply(worldTurn).multiply(parentRotation);
   bone.quaternion.premultiply(localTurn);
-}
-
-function spineAwareRotation(node: THREE.Object3D, pitch: number, yaw: number, roll: number): void {
-  node.rotation.set(pitch, yaw, roll, 'YXZ');
 }
 
 /** Expressions apply() writes from tracking every frame, so they never need zeroing by hand. */

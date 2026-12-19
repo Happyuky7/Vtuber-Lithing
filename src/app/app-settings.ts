@@ -2,6 +2,7 @@ import type { Locale } from './settings';
 import { detectLocale, isSupportedLocale } from '../locales';
 import { DEFAULT_CALIBRATION_PROFILE, normalizeCalibrationProfiles, type CalibrationProfile } from './calibration-profiles';
 import { normalizeAccessibility, type InterfaceScale, type ReduceMotion, type TextScale } from './accessibility';
+import { firstRunAssistantState, isFreshInstall, type FirstRunAssistantState } from './first-run-assistant';
 
 export interface ApplicationSettings {
   locale: Locale;
@@ -28,6 +29,11 @@ export interface ApplicationSettings {
   | '1920x1080';
   accentTheme: 'cyan' | 'purple' | 'red' | 'green' | 'orange' | 'blue';
   tutorialCompleted: boolean;
+  /**
+   * First-run assistant (experimental, 1.2.0): `pending` opens it once the tutorial closes.
+   * Decided once, on the first start of 1.2.0 or later: only a fresh install gets `pending`.
+   */
+  firstRunAssistant: FirstRunAssistantState;
   trackingDeviceName: string;
   graphicsAdapterName: string;
   /** Ask GitHub for a newer release at startup, at most every few hours. */
@@ -117,6 +123,7 @@ export const defaultApplicationSettings: ApplicationSettings = {
   streamResolution: '1280x720',
   accentTheme: 'cyan',
   tutorialCompleted: false,
+  firstRunAssistant: 'done',
   trackingDeviceName: '',
   graphicsAdapterName: '',
   checkForUpdates: true,
@@ -151,7 +158,18 @@ export function loadApplicationSettings(): ApplicationSettings {
   // Until a language is chosen, follow the system one when it is translated.
   const initialLocale = detectLocale(navigator.languages?.length ? navigator.languages : [navigator.language ?? '']) ?? defaultApplicationSettings.locale;
   try {
-    const stored = JSON.parse(localStorage.getItem(storageKey) ?? '{}') as Partial<ApplicationSettings>;
+    const raw = localStorage.getItem(storageKey);
+    const stored = JSON.parse(raw ?? '{}') as Partial<ApplicationSettings>;
+    if (stored.firstRunAssistant !== 'pending' && stored.firstRunAssistant !== 'done') {
+      // Decided now, before this start saves anything, and stored at once so the answer holds
+      // even if the app closes before anything else is saved (the rest still follows the defaults).
+      stored.firstRunAssistant = firstRunAssistantState(stored.firstRunAssistant, isFreshInstall({
+        applicationSettings: raw,
+        settings: localStorage.getItem('vtuber-lite-settings'),
+        profiles: localStorage.getItem('vtuber-lite-avatar-profiles')
+      }));
+      localStorage.setItem(storageKey, JSON.stringify(stored));
+    }
     const settings = { ...defaultApplicationSettings, locale: initialLocale, ...stored };
     if (!isSupportedLocale(settings.locale)) settings.locale = initialLocale;
     return sanitizePhoneCamera(settings);
@@ -164,6 +182,7 @@ export function loadApplicationSettings(): ApplicationSettings {
  * defaults through the spread above; this also repairs values edited by hand.
  */
 function sanitizePhoneCamera(settings: ApplicationSettings): ApplicationSettings {
+  repairApplicationTypes(settings);
   if (typeof settings.phoneCameraEnabled !== 'boolean') settings.phoneCameraEnabled = defaultApplicationSettings.phoneCameraEnabled;
   if (typeof settings.phoneCameraAutoStart !== 'boolean') settings.phoneCameraAutoStart = defaultApplicationSettings.phoneCameraAutoStart;
   if (!isValidPhoneCameraPort(settings.phoneCameraPort)) settings.phoneCameraPort = PHONE_CAMERA_DEFAULT_PORT;
@@ -184,6 +203,32 @@ function sanitizePhoneCamera(settings: ApplicationSettings): ApplicationSettings
   if (settings.activeCalibrationProfile !== DEFAULT_CALIBRATION_PROFILE && !settings.calibrationProfiles.some((profile) => profile.id === settings.activeCalibrationProfile)) settings.activeCalibrationProfile = '';
   normalizeAccessibility(settings);
   return settings;
+}
+
+export const STREAM_RESOLUTIONS: readonly ApplicationSettings['streamResolution'][] = ['window', '640x360', '854x480', '960x540', '1024x576', '1280x720', '1600x900', '1920x1080'];
+export const ACCENT_THEMES: readonly ApplicationSettings['accentTheme'][] = ['cyan', 'purple', 'red', 'green', 'orange', 'blue'];
+const applicationChoices: Partial<Record<keyof ApplicationSettings, readonly unknown[]>> = {
+  renderPowerPreference: ['high-performance', 'default', 'low-power'],
+  streamResolution: STREAM_RESOLUTIONS,
+  accentTheme: ACCENT_THEMES
+};
+/** Checked on their own (sanitizePhoneCamera, normalizeAccessibility, the locale and first-run checks in loadApplicationSettings). */
+const checkedElsewhere = new Set<keyof ApplicationSettings>(['locale', 'firstRunAssistant', 'updateChannel', 'hardwareSurvey', 'phoneCameraQuality', 'phoneCameraPort', 'vtubeStudioPort', 'calibrationProfiles', 'reduceMotion', 'interfaceScale', 'textScale']);
+
+/**
+ * Hand-edited or damaged values of the wrong type get the default: switches must be true/false,
+ * hotkeys and names text, times finite numbers, and choices one this version knows.
+ */
+function repairApplicationTypes(settings: ApplicationSettings): void {
+  const target = settings as unknown as Record<string, unknown>;
+  for (const [field, fallback] of Object.entries(defaultApplicationSettings)) {
+    if (checkedElsewhere.has(field as keyof ApplicationSettings)) continue;
+    const value = target[field];
+    const choices = applicationChoices[field as keyof ApplicationSettings];
+    if (choices) { if (!choices.includes(value)) target[field] = fallback; }
+    else if (typeof fallback === 'number') { if (typeof value !== 'number' || !Number.isFinite(value)) target[field] = fallback; }
+    else if (typeof fallback === 'boolean' || typeof fallback === 'string') { if (typeof value !== typeof fallback) target[field] = fallback; }
+  }
 }
 
 export function saveApplicationSettings(settings: ApplicationSettings): void {

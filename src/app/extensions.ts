@@ -1,5 +1,8 @@
 import type { ExtensionCapability } from '../sdk/types';
 import { SDK_VERSION, parseSdkVersion, sdkSatisfies } from '../sdk/version';
+import { MANIFEST_CAPABILITIES, MANIFEST_VERSION, checkManifest, compareAppVersions, iconFileProblem, type ManifestIssue, type ManifestPermissions } from '../sdk/manifest';
+import type { Translate, TranslationKey } from '../locales';
+import { APP_VERSION } from './version';
 
 /** Manifest `consent`: locale keys of the text the host shows before the first activation. */
 export interface ExtensionConsent {
@@ -15,6 +18,8 @@ export interface ExtensionConsent {
 export interface ExtensionGrants {
   network?: string[];
   consent?: { version: number; acceptedAt: string };
+  /** Capabilities the user saw with their reasons and approved (plugins that declare `permissions.reasons`). */
+  capabilities?: string[];
 }
 
 export interface ExtensionManifest {
@@ -39,9 +44,20 @@ export interface ExtensionManifest {
   grants?: ExtensionGrants;
   /** Loaded from its project folder through VTUBER_LITHING_DEV_EXTENSIONS; never persisted past the dev session. */
   dev?: boolean;
+  /** Manifest format the plugin declares (0 when missing). See MANIFEST_FORMATS in src/sdk/manifest.ts. */
+  manifestVersion?: number;
+  /** Format 1 and later: shown in Settings. */
+  author?: { name: string; url?: string; email?: string };
+  homepage?: string;
+  license?: string;
+  /** Relative path of a PNG or SVG inside the install folder. */
+  icon?: string;
+  minAppVersion?: string;
+  /** Locale keys, by capability, of why the plugin needs it (approval dialog). */
+  permissions?: ManifestPermissions;
 }
 
-export const knownCapabilities: readonly ExtensionCapability[] = ['tracking', 'controls', 'avatar-loader', 'integration', 'expressions', 'network', 'hotkeys', 'overlay'];
+export const knownCapabilities: readonly ExtensionCapability[] = MANIFEST_CAPABILITIES;
 
 const storageKey = 'vtuber-lite-extensions';
 const registryVersionKey = 'vtuber-lite-extensions-version';
@@ -50,9 +66,10 @@ const bundledExtensions: ExtensionManifest[] = [
   { id: 'vtuber-lite.accessory-studio', name: 'Accessory Studio', version: '0.0.1', description: 'Official multi-object module with anchors and an XYZ editor.', capabilities: ['controls', 'integration'], enabled: true, bundled: true, type: 'module', performanceCost: 'low', installPath: 'bundled://extensions/accessory-studio' },
   { id: 'vtuber-lite.avatar-collisions', name: 'Avatar Collisions', version: '0.0.1', description: 'Optimized 3D collision engine for integrations, objects, and APIs.', capabilities: ['integration'], enabled: false, bundled: true, type: 'module', performanceCost: 'low', installPath: 'bundled://extensions/avatar-collisions' },
   { id: 'vtuber-lite.throwables', name: 'Throwables Playground', version: '0.0.1', description: 'Throwable object library for testing Avatar Collisions.', capabilities: ['controls', 'integration'], enabled: false, bundled: true, type: 'module', performanceCost: 'low', dependencies: ['vtuber-lite.avatar-collisions'], installPath: 'bundled://extensions/throwables' },
-  { id: 'vtuber-lite.stream-integrations', name: 'Stream Integrations', version: '0.0.1', description: 'Twitch and YouTube events that throw objects at the avatar.', capabilities: ['integration'], enabled: false, bundled: true, type: 'module', performanceCost: 'low', dependencies: ['vtuber-lite.throwables'], installPath: 'bundled://extensions/stream-integrations' },
+  { id: 'vtuber-lite.stream-integrations', name: 'Stream Integrations', version: '0.0.1', description: 'Twitch and YouTube events that throw objects at the avatar or make a PNGTuber react.', capabilities: ['integration'], enabled: false, bundled: true, type: 'module', performanceCost: 'low', installPath: 'bundled://extensions/stream-integrations' },
   { id: 'vtuber-lite.extension-sdk', name: 'Vtuber Tracking SDK Explorer', version: '0.0.1', description: 'Interactive documentation for this application-specific SDK.', capabilities: ['controls', 'integration'], enabled: false, bundled: true, type: 'module', performanceCost: 'none', installPath: 'bundled://extensions/extension-sdk' },
   { id: 'vtuber-lite.virtual-camera', name: 'Virtual Camera', version: '0.1.0', description: 'On-demand virtual camera output with an independent background.', capabilities: ['integration'], enabled: false, bundled: true, type: 'module', performanceCost: 'low', installPath: 'bundled://extensions/virtual-camera' },
+  { id: 'vtuber-lite.obs-websocket', name: 'OBS WebSocket', version: '0.1.0', description: 'Switch OBS scenes from the app and let an OBS scene change the expression (experimental).', capabilities: ['integration'], enabled: false, bundled: true, type: 'module', performanceCost: 'none', installPath: 'bundled://extensions/obs-websocket' },
   { id: 'vtuber-lite.hand-props', name: 'Hand Props', version: '0.1.0', description: 'Hold a water bottle, cup or picture with your own logo, and drink from it.', capabilities: ['controls'], enabled: true, bundled: true, type: 'module', performanceCost: 'low', installPath: 'bundled://extensions/hand-props' },
 ];
 
@@ -80,46 +97,84 @@ export function deleteExtension(id: string): void {
   localStorage.setItem(storageKey, JSON.stringify(loadExtensions().filter((extension) => extension.id !== id && !extension.bundled)));
 }
 
-export function parseExtensionManifest(value: unknown): ExtensionManifest {
-  if (!value || typeof value !== 'object') throw new Error('Invalid manifest.');
-  const manifest = value as Partial<ExtensionManifest>;
-  if (!manifest.id || !/^[a-z0-9][a-z0-9._-]+$/i.test(manifest.id) || !manifest.name || !manifest.version) throw new Error('The manifest requires a valid id, name, and version.');
-  if (!manifest.locales || manifest.locales.includes('..') || manifest.locales.startsWith('/')) throw new Error('The manifest requires a relative locales directory.');
-  const capabilities = manifest.capabilities ?? [];
-  const unknown = capabilities.find((capability) => !knownCapabilities.includes(capability));
-  if (unknown) throw new Error(`Unknown capability: ${unknown}`);
-  const network = manifest.network ?? [];
-  if (!Array.isArray(network)) throw new Error('network must be a list of hostnames.');
-  const invalidHost = network.find((pattern) => !validHostPattern(pattern));
-  if (invalidHost !== undefined) throw new Error(`Invalid network host: ${invalidHost}`);
-  if (network.length && !capabilities.includes('network')) throw new Error('network hosts require the network capability.');
-  if (manifest.sdkVersion !== undefined && (typeof manifest.sdkVersion !== 'string' || !parseSdkVersion(manifest.sdkVersion))) throw new Error('sdkVersion must look like 1.0.0.');
-  return {
-    id: manifest.id, name: manifest.name, version: manifest.version, description: manifest.description, capabilities, enabled: false,
-    installPath: manifest.installPath, type: 'plugin', performanceCost: 'none', dependencies: manifest.dependencies ?? [], entry: manifest.entry ?? 'index.js',
-    locales: manifest.locales, sdkVersion: manifest.sdkVersion, network, consent: parseConsent(manifest.consent)
-  };
-}
-
-function parseConsent(value: unknown): ExtensionConsent | undefined {
-  if (value === undefined) return undefined;
-  const consent = value as Partial<ExtensionConsent> | null;
-  const key = (item: unknown) => typeof item === 'string' && /^[a-zA-Z0-9_.-]{1,120}$/.test(item);
-  if (!consent || typeof consent !== 'object' || !Number.isInteger(consent.version) || (consent.version ?? 0) < 1 || !key(consent.title) || !key(consent.text)) {
-    throw new Error('consent needs a positive integer version and the locale keys title and text.');
+/** A manifest the application refuses, with what a translated message needs. */
+export class ManifestError extends Error {
+  constructor(readonly issue: ManifestIssue) {
+    super(issue.message);
+    this.name = 'ManifestError';
   }
-  const confirmations = consent.confirmations ?? [];
-  if (!Array.isArray(confirmations) || confirmations.length > 8 || !confirmations.every(key)) throw new Error('consent.confirmations must be up to 8 locale keys.');
-  return { version: consent.version!, title: consent.title!, text: consent.text!, confirmations };
 }
 
-/** Same rule as `valid_host_pattern` in src-tauri/src/extension_net.rs. */
-export function validHostPattern(pattern: unknown): pattern is string {
-  if (typeof pattern !== 'string') return false;
-  const host = pattern.startsWith('*.') ? pattern.slice(2) : pattern;
-  const labels = host.split('.');
-  return host.length <= 253 && labels.length >= 2 && !/^[\d.]+$/.test(host)
-    && labels.every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
+/** Keys the application adds to a stored manifest; not part of manifest.json. */
+const hostFields = ['installPath', 'enabled', 'bundled', 'grants', 'dev', 'performanceCost'];
+
+/**
+ * Checks a plugin's manifest.json with the installer's rules (src/sdk/manifest.ts,
+ * shared with the SDK's validator) and returns what the application stores.
+ * Throws a ManifestError for the first problem; warnings go to the console.
+ */
+export function parseExtensionManifest(value: unknown): ExtensionManifest {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ManifestError({ code: 'invalid', message: 'Invalid manifest.', params: {} });
+  const source = value as Record<string, unknown>;
+  // Missing optional values come back from the backend as null.
+  const fields = Object.fromEntries(Object.entries(source).filter(([key, item]) => item !== null && !hostFields.includes(key)));
+  const check = checkManifest(fields, { manifestVersion: MANIFEST_VERSION, appVersion: APP_VERSION });
+  const label = typeof source.id === 'string' ? source.id : 'manifest';
+  for (const warning of check.warnings) console.warn(`[Vtuber-Lithing SDK] ${label}: ${warning}`);
+  if (!check.manifest) throw new ManifestError(check.errors[0]);
+  const manifest = check.manifest;
+  const result: ExtensionManifest = {
+    id: manifest.id, name: manifest.name, version: manifest.version, description: manifest.description, capabilities: manifest.capabilities, enabled: false,
+    installPath: typeof source.installPath === 'string' ? source.installPath : undefined, type: 'plugin', performanceCost: 'none', dependencies: manifest.dependencies, entry: manifest.entry,
+    locales: manifest.locales, sdkVersion: manifest.sdkVersion, network: manifest.network, consent: manifest.consent, manifestVersion: manifest.manifestVersion
+  };
+  if (manifest.author) result.author = manifest.author;
+  if (manifest.homepage) result.homepage = manifest.homepage;
+  if (manifest.license) result.license = manifest.license;
+  if (manifest.icon) result.icon = manifest.icon;
+  if (manifest.minAppVersion) result.minAppVersion = manifest.minAppVersion;
+  if (manifest.permissions) result.permissions = manifest.permissions;
+  return result;
+}
+
+/**
+ * Why an installed plugin cannot start on this version of the application
+ * (a newer manifest format, or a newer `minAppVersion`), or undefined.
+ */
+export function manifestIncompatibility(manifest: Pick<ExtensionManifest, 'manifestVersion' | 'minAppVersion'>, appVersion = APP_VERSION): ManifestIssue | undefined {
+  if ((manifest.manifestVersion ?? 0) > MANIFEST_VERSION) {
+    return { code: 'manifest-too-new', message: `Manifest format ${manifest.manifestVersion} is newer than ${MANIFEST_VERSION}.`, params: { required: String(manifest.manifestVersion), available: String(MANIFEST_VERSION) } };
+  }
+  if (manifest.minAppVersion && compareAppVersions(appVersion, manifest.minAppVersion) < 0) {
+    return { code: 'app-too-old', message: `Needs Vtuber-Lithing ${manifest.minAppVersion}.`, params: { required: manifest.minAppVersion, available: appVersion } };
+  }
+  return undefined;
+}
+
+const issueKeys: Partial<Record<ManifestIssue['code'], TranslationKey>> = {
+  'manifest-too-new': 'extensionManifestTooNew',
+  'app-too-old': 'extensionNeedsNewerApp',
+  'field-needs-format': 'extensionFieldNeedsFormat',
+  'format-needs-sdk': 'extensionFormatNeedsSdk'
+};
+
+/** The user's language for the manifest problems the user or the author can act on; English for the rest. */
+export function describeManifestError(error: unknown, t: Translate, name: string): string {
+  const issue = error instanceof ManifestError ? error.issue : undefined;
+  const key = issue && issueKeys[issue.code];
+  if (!issue || !key) return error instanceof Error ? error.message : String(error);
+  return t(key).replace(/\{([a-zA-Z]+)\}/g, (match, variable: string) => variable === 'name' ? name : issue.params[variable] ?? match);
+}
+
+/**
+ * Checks the files the manifest points at once the ZIP is extracted: the icon
+ * must exist and be a real PNG or SVG within the size limit.
+ */
+export async function verifyInstalledFiles(manifest: Pick<ExtensionManifest, 'icon'>, readFile: (path: string) => Promise<Uint8Array | undefined>): Promise<void> {
+  if (!manifest.icon) return;
+  const bytes = await readFile(manifest.icon);
+  const problem = bytes ? iconFileProblem(manifest.icon, bytes) : `The ZIP does not contain the declared icon: ${manifest.icon}`;
+  if (problem) throw new ManifestError({ code: 'invalid', message: problem, params: { field: 'icon' } });
 }
 
 /**
@@ -134,10 +189,17 @@ export function sdkIncompatibility(manifest: Pick<ExtensionManifest, 'sdkVersion
   return { kind: required && required[0] === available[0] ? 'newer' : 'major' };
 }
 
-/** Network hosts and consent the user still has to approve before the plugin may start. */
-export function pendingApproval(manifest: ExtensionManifest): { network: string[]; consent?: ExtensionConsent } | undefined {
+/**
+ * Network hosts, consent and capabilities the user still has to approve before the plugin may start.
+ * Capabilities are asked for only by plugins that explain them (`permissions.reasons`, manifest
+ * format 1), once, and again when an update adds one.
+ */
+export function pendingApproval(manifest: ExtensionManifest): { network: string[]; consent?: ExtensionConsent; capabilities: ExtensionCapability[] } | undefined {
   const granted = new Set(manifest.grants?.network ?? []);
   const network = (manifest.network ?? []).filter((host) => !granted.has(host));
   const consent = manifest.consent && (manifest.grants?.consent?.version ?? 0) < manifest.consent.version ? manifest.consent : undefined;
-  return network.length || consent ? { network, consent } : undefined;
+  const explained = Object.keys(manifest.permissions?.reasons ?? {}).length > 0;
+  const seen = new Set(manifest.grants?.capabilities ?? []);
+  const capabilities = explained ? (manifest.capabilities ?? []).filter((capability) => capability !== 'avatar-loader' && !seen.has(capability)) : [];
+  return network.length || consent || capabilities.length ? { network, consent, capabilities } : undefined;
 }

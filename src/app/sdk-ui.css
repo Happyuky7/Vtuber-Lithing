@@ -39,6 +39,8 @@ button.sdk-danger { border-color: #9a3b3b; background: #3a1d22; color: #ffd0d0; 
 button.sdk-danger:hover { background: #4a242a; }
 .sdk-modal-dialog .sdk-permission-list { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 8px; padding: 0; list-style: none; }
 .sdk-modal-dialog .sdk-permission-list li { padding: 3px 7px; border-radius: 5px; background: #222937; color: #c9d4e7; font-size: calc(12px * var(--text-scale, 1)); }
+.sdk-modal-dialog .sdk-permission-list li:has(.sdk-permission-reason) { flex-basis: 100%; }
+.sdk-modal-dialog .sdk-permission-reason { display: block; margin-top: 2px; color: #8d99ad; font-size: calc(11px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .sdk-modal { padding: 12px; place-items: end center; }
 :root[data-platform="mobile"] .sdk-modal-dialog { max-height: calc(100vh - 24px); padding: 20px 18px calc(18px + env(safe-area-inset-bottom, 0px)); }
 :root[data-platform="mobile"] .sdk-modal-actions button { min-height: 46px; }

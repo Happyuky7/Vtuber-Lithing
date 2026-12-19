@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import type { Expression } from './avatar-controller';
 import type { AvatarExpressionInfo } from './vrm-loader';
 import type { AvatarProfile } from './profiles';
@@ -25,10 +25,13 @@ import { cameraModeKey, cameraModeLabel, sameCameraMode, type CameraModeSetting 
 import { createGesturePicker, gestureLabel, gestureTriggerHtml } from './gesture-picker';
 import type { GazeStep } from './gaze';
 import type { VrchatAvatar, VrchatOscState } from './vrchat-osc';
+import { vrchatOscNotice, type VrchatAvatarParameters, type VrchatExpressionMappings } from './vrchat-expressions';
+import { createVrchatExpressionPanel } from './vrchat-expressions-ui';
 import { watchSelects } from './custom-select';
 import { applyAccessibility, interfaceScales, scrollBehavior, textScales, type InterfaceScale, type ReduceMotion, type TextScale } from './accessibility';
 import { iconPaths } from './icons';
 import { aboutPaneHtml, showThirdPartyNotices } from './about';
+import { keyTakenBy, keyTakenMessage, type KeyUse } from './key-registry';
 
 /** The pupil calibration's button label and status hint per step. */
 const GAZE_STEP_LABELS: Record<GazeStep, [TranslationKey, TranslationKey]> = {
@@ -77,6 +80,8 @@ export interface UiEvents {
   /** Starts the eye calibration (eyes open, then closed). */
   onCalibrateEyes: () => void;
   onCalibrateGaze: () => void;
+  /** Opens Calibrate hands (experimental, hand-wizard.ts). */
+  onCalibrateHands: () => void;
   onSettings: (patch: Partial<AppSettings>) => void;
   onResetAvatar: () => void;
   onShadingRepair: () => void;
@@ -96,6 +101,10 @@ export interface UiEvents {
   onDebugPanel: (visible: boolean) => void;
   /** Settings → Privacy → See what is sent (the hardware survey report). */
   onHardwareSurveyPreview: () => void;
+  /** Settings → General → Run the first-run assistant (experimental). */
+  onOpenFirstRunAssistant: () => void;
+  /** Tracking → Experimental → Who is using my camera? (desktop). */
+  onCheckCameraUsers: () => void;
 }
 
 export interface Ui {
@@ -134,6 +143,8 @@ export interface Ui {
   hideAvatarPreview(): void;
   setAvatarExpressions(expressions: AvatarExpressionInfo[]): void;
   triggerExpression(expression: string): void;
+  /** Turns an expression on or off (unlike triggerExpression, never toggles). */
+  setExpressionActive(expression: string, active: boolean): void;
   clearExpressions(): void;
   /** Live levels of the expression mapping meters. */
   setMappingLevels(signals: Readonly<Record<MappingSignal, number>>, outputs: Readonly<Record<MappingSignal, number>>): void;
@@ -158,16 +169,25 @@ export interface Ui {
   /** The eye calibration button and its status line: what to do now (with seconds left), or idle. */
   setEyeCalibrationState(step: 'open' | 'closed' | undefined, seconds: number, calibrated: boolean): void;
   setGazeCalibrationState(step: GazeStep | undefined, seconds: number, calibrated: boolean): void;
+  /** Calibrate hands: the Forget button and the status line. */
+  setHandCalibrationState(calibrated: boolean): void;
   /** A calibration profile was applied: the controls it covers show its values. */
   syncCalibrationControls(next: AppSettings): void;
   setHardwareDevices(devices: HardwareDevice[]): void;
+  /** The line under "Who is using my camera?". */
+  setCameraUsersResult(text: string): void;
   setAppPaths(paths: AppPaths): void;
   /** Live state of the phone link server for Settings → Phone camera. */
   setPhoneServerStatus(status: PhoneServerStatus): void;
   /** Whether this build has the native tracker (Settings → Tracking engine); without it only the web one is offered. */
   setNativeTrackingAvailable(available: boolean): void;
   /** Stream → VRChat (OSC): sending, waiting for a face, off, or the error the sender gave. */
-  setVrchatOscStatus(state: VrchatOscState, error: string, avatar?: VrchatAvatar): void;
+  /** `mappings`: the expression mappings, so an avatar without face tracking but with mapped expressions gets no warning. */
+  setVrchatOscStatus(state: VrchatOscState, error: string, avatar?: VrchatAvatar, mappings?: VrchatExpressionMappings): void;
+  /** Stream → VRChat (OSC) → Expressions to avatar parameters (experimental): the worn avatar and its own parameters. */
+  setVrchatAvatarParameters(avatar: VrchatAvatarParameters | null): void;
+  /** The VRChat panel (with its expression mappings) is open on screen: the worn avatar is worth asking for. */
+  vrchatMappingPanelOpen(): boolean;
   /** Which module the primary create action should use. */
   selectedAvatarKind(): AvatarSourceKind;
   openSettings(): void;
@@ -196,7 +216,7 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
         <div class="home-header"><div class="brand large"><img class="brand-logo" src="/brand-logo.webp" alt="" /><div><strong>Vtuber-Lithing</strong><small>${t('homeTitle')} · ${APP_VERSION_LABEL}</small></div></div><div class="home-header-actions"><a href="https://vtuber-lithing.happyuky7.com/" target="_blank">${t('website')}</a><a href="https://discord.gg/shbsVYdBpJ" target="_blank">Discord</a><a href="https://github.com/Happyuky7/Vtuber-Lithing" target="_blank">GitHub</a><a href="https://vtuber-lithing.happyuky7.com/docs" target="_blank">${t('docsShort')}</a><a id="open-credits-home" href="#credits">${t('credits')}</a><button id="open-settings-home" class="settings-button">⚙ ${t('settings')}</button></div><p>${t('homeSubtitle')}</p></div>
         <div class="avatar-type-switch"><button class="active" data-avatar-kind="vrm"><strong>${t('avatar3d')}</strong><small>VRM · ${t('available')}</small></button>${isMobileDevice() ? `<button id="live2d-unavailable" class="type-unavailable"><strong>Live2D</strong><small>${t(isMobileDevice() ? 'pcOnly' : 'vtsKind')}</small></button>` : `<button data-avatar-kind="vts"><strong>Live2D</strong><small>${t('vtsKind')}</small></button>`}<button data-avatar-kind="png"><strong>PNGTuber</strong><small>${t('available')}</small></button></div>
         <div class="home-settings">
-          <label>${t('camera')} <select id="home-camera"><option value="">${t('defaultDevice')}</option></select></label>
+          <label class="home-camera-field"><span>${t('camera')}<span class="home-camera-optional"> ${t('cameraOptional')}</span></span> <select id="home-camera"><option value="">${t('defaultDevice')}</option></select><small class="hint home-camera-png-hint">${t('pngCameraOptionalHint')}</small></label>
           <label>${t('microphone')} <select id="home-microphone"><option value="">${t('defaultDevice')}</option></select></label>
           <button class="secondary media-permissions" data-media-permissions>${t('allowMediaPermissions')}</button>
           <label>${t('performance')} <select id="home-performance">${performanceOptions(settings.performancePreset, t)}</select></label>
@@ -223,7 +243,7 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
           <label class="check"><input id="app-previews" type="checkbox" ${applicationSettings.profilePreviewsEnabled ? 'checked' : ''} /> ${t('generatePreviews')}</label>
           <label class="check"><input id="app-confirm-delete" type="checkbox" ${applicationSettings.confirmProfileDelete ? 'checked' : ''} /> ${t('confirmDelete')}</label>
         </div>
-        <div class="settings-card"><button id="show-tutorial" class="secondary">${t('showTutorial')}</button></div>
+        <div class="settings-card settings-nav-card"><button id="show-tutorial" class="secondary">${t('showTutorial')}</button><button id="open-first-run-assistant" class="secondary">${t('fraOpen')}</button></div>
       </div>
       <div class="settings-pane" ${settingsPaneAttributes('accessibility', t('settingsCatAccessibility'))}>
         <h2>${t('a11yHeadingMotion')}</h2>
@@ -406,6 +426,10 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
         ${nativeEngineAvailable() ? `<label>${t('nativeTrackingEngine')} <span class="module-badge costly">${t('nativeTrackingBeta')}</span> <select id="tracking-engine"><option value="web">${t('nativeTrackingEngineWeb')}</option><option value="native">${t('nativeTrackingEngineNative')}</option></select></label>
         <p class="hint" id="tracking-engine-hint">${t(nativeEngineHint())}</p>` : ''}
         <label class="check"><input id="hand-tracking-worker" type="checkbox" ${settings.handTrackingWorker ? 'checked' : ''} /> ${t('handWorker')}</label><p class="hint">${t('handWorkerHint')}</p>
+        <label class="check"><input id="invert-head-turn" type="checkbox" ${settings.invertHeadTurn ? 'checked' : ''} /> ${t('invertHeadTurn')}</label><p class="hint">${t('invertHeadTurnHint')}</p>
+        <label class="check"><input id="experimental-axis-lock" type="checkbox" ${settings.experimentalAxisLock ? 'checked' : ''} /> ${t('experimentalAxisLock')}</label><p class="hint">${t('axisLockControl')}</p>
+        <label class="check"><input id="camera-assistant" type="checkbox" ${settings.cameraAssistant ? 'checked' : ''} /> ${t('cameraAssistant')}</label><p class="hint">${t('cameraAssistantHint')}</p>
+        ${isMobileDevice() ? '' : `<div class="quick-row"><button id="camera-users-check" class="secondary">${t('cameraUsersCheck')}</button></div><p class="hint" id="camera-users-result" role="status" aria-live="polite" hidden></p><p class="hint">${t('cameraUsersHint')}</p>`}
       </details>
 
       <details data-panel="tracking"><summary>${t('handTracking')}</summary>
@@ -419,6 +443,9 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
         <label>${t('armMovement')} <input id="hand-arm-sensitivity" type="range" min="0.4" max="1.8" step="0.1" value="${settings.handArmSensitivity}" /><output id="hand-arm-sensitivity-output">${formatNumber(settings.handArmSensitivity)}</output></label>
         <label>${t('movementRange')} <input id="hand-movement-range" type="range" min="0.5" max="3" step="0.1" value="${settings.handMovementRange}" /><output id="hand-movement-range-output">${formatNumber(settings.handMovementRange)}</output></label>
         <label>${t('handDepth')} <input id="hand-depth-sensitivity" type="range" min="0" max="2" step="0.1" value="${settings.handDepthSensitivity}" /><output id="hand-depth-sensitivity-output">${formatNumber(settings.handDepthSensitivity)}</output></label>
+        <div class="experimental-notice"><strong>${t('experimentalFeature')}</strong><span>${t('handCalibrationExperimentalHint')}</span></div>
+        <div class="quick-row"><button id="calibrate-hands" class="secondary">${t('handCalibrate')}</button><button id="clear-hand-calibration" class="secondary" ${settings.handCalibration ? '' : 'hidden'}>${t('handCalibrationClear')}</button></div>
+        <p class="hint" id="hand-calibration-status">${t(settings.handCalibration ? 'handCalibrated' : 'handNotCalibrated')}</p>
         <p class="subheading">${t('handFingersHeading')}</p>
         <label class="check"><input id="hand-finger-tracking" type="checkbox" ${settings.handFingerTracking ? 'checked' : ''} /> ${t('handFingerTracking')}</label>
         <p class="hint">${t('handFingerTrackingHint')}</p>
@@ -447,6 +474,8 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
         <button id="avatar-center" class="secondary">${t('centerFace')}</button>
       </details>
 
+      <details data-panel="avatar" class="outfits-panel"><summary>${t('outfitsTitle')} <span class="module-badge">${t('experimentalFeature')}</span></summary><div id="outfit-sets"></div></details>
+
       <details data-panel="avatar"><summary>${t('avatarSettingsFile')}</summary>
         <span class="hint">${t(mobile ? 'avatarSettingsFileHintMobile' : 'avatarSettingsFileHint')}</span>
         <div class="settings-file-actions"><button id="export-avatar-settings" class="secondary">${t('exportSettings')}</button><button id="export-all-settings" class="secondary" title="${t('exportSettingsCompleteHint')}">${t('exportSettingsComplete')}</button><button id="import-avatar-settings" class="secondary">${t('importSettings')}</button></div>
@@ -455,6 +484,7 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
 
       <section class="module-overview" data-panel="modules">
         <h3>${t('modules3d')}</h3>
+        <p id="modules-extensions-off" class="experimental-notice module-off-notice" ${applicationSettings.enableExtensions ? 'hidden' : ''}><span>${t('modulesExtensionsOff')}</span></p>
         <div id="module-list-editor" class="extension-list compact"></div>
       </section>
 
@@ -505,6 +535,10 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
         <p class="hint">${t('vrchatOscAvatarHint')}</p>
         <p class="hint status-chip" id="vrchat-osc-status" data-state="${settings.vrchatOscEnabled ? 'waiting' : 'off'}">${t(settings.vrchatOscEnabled ? 'vrchatOscWaiting' : 'vrchatOscOff')}</p>
         <p class="hint osc-warning" id="vrchat-osc-warning" hidden></p>
+        <div class="vrc-expressions"><strong>${t('vrchatExpressionsTitle')}</strong>
+          <div class="experimental-notice"><strong>${t('experimentalFeature')}</strong><span>${t('vrchatExpressionsHint')}</span></div>
+          <div id="vrchat-expressions"></div>
+        </div>
       </details>`}
 
       <section id="virtual-camera-controls" class="virtual-camera-controls" data-panel="virtual-camera" hidden>
@@ -701,6 +735,7 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
     $('#tutorial-modal').classList.add('hidden');
   };
   $('#show-tutorial').addEventListener('click', () => { showTutorialStep(0); $('#tutorial-modal').classList.remove('hidden'); });
+  $('#open-first-run-assistant').addEventListener('click', () => { $('#settings-modal').classList.add('hidden'); events.onOpenFirstRunAssistant(); });
   $('#tutorial-previous').addEventListener('click', () => showTutorialStep(tutorialStep - 1));
   $('#tutorial-next').addEventListener('click', () => {
     if (tutorialStep < tutorialStepCount - 1) { showTutorialStep(tutorialStep + 1); return; }
@@ -763,6 +798,9 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
     if (target.closest('[data-load-avatar]')) events.onLoadModel();
     const deleteExtensionButton = target.closest<HTMLButtonElement>('[data-delete-extension]');
     if (deleteExtensionButton?.dataset.deleteExtension) events.onDeleteExtension(deleteExtensionButton.dataset.deleteExtension);
+    const homepageButton = target.closest<HTMLButtonElement>('[data-extension-homepage]');
+    const homepage = homepageButton ? shownExtensions.find((extension) => extension.id === homepageButton.dataset.extensionHomepage)?.homepage : undefined;
+    if (homepage && /^https:\/\//i.test(homepage)) events.onOpenExternal(homepage);
     const updateExtensionButton = target.closest<HTMLButtonElement>('[data-extension-update]');
     const update = updateExtensionButton?.dataset.extensionUpdate ? extensionUpdates.get(updateExtensionButton.dataset.extensionUpdate) : undefined;
     if (update) events.onOpenExternal(update.url);
@@ -774,6 +812,7 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
       events.onOpenProfile(previewButton.dataset.previewProfile);
     }
   });
+  const keyRefused = (owner: KeyUse) => { const status = $('#status'); status.textContent = keyTakenMessage(t, owner); status.classList.add('error'); };
   const keydownHandler = (event: KeyboardEvent) => {
     if (pendingAppBinding) {
       event.preventDefault();
@@ -782,7 +821,13 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
       pendingAppBinding = undefined;
       // The calibration profile key is optional: Delete or Backspace unassigns it.
       const clear = field === 'calibrationProfileHotkey' && (event.key === 'Delete' || event.key === 'Backspace');
-      const next = clear ? '' : event.key === 'Escape' ? applicationSettings[field] : normalizedKey(event.key);
+      let next = clear ? '' : event.key === 'Escape' ? applicationSettings[field] : normalizedKey(event.key);
+      // A key something else already uses is refused (key-registry.ts); the old key stays.
+      const owner = next !== applicationSettings[field] ? keyTakenBy(next, `app:${field}`) : undefined;
+      if (owner) {
+        keyRefused(owner);
+        next = applicationSettings[field];
+      }
       patchApplication({ [field]: next });
       refreshHudKeys();
       const button = root.querySelector<HTMLButtonElement>(`[data-bind-app="${field}"]`)!;
@@ -797,8 +842,11 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
     pendingBinding = undefined;
     const next = { ...settings.expressionHotkeys };
     if (event.key === 'Escape' || event.key === 'Delete' || event.key === 'Backspace') delete next[name];
-    else if ([applicationSettings.resetHotkey, applicationSettings.centerHotkey, applicationSettings.calibrateHotkey, applicationSettings.streamHotkey, applicationSettings.toggleUiHotkey, applicationSettings.calibrationProfileHotkey].filter(Boolean).map(normalizedKey).includes(normalizedKey(event.key))) $('#status').textContent = t('reservedKey');
-    else next[name] = normalizedKey(event.key);
+    else {
+      const owner = keyTakenBy(normalizedKey(event.key), `expression:${name}`);
+      if (owner) keyRefused(owner);
+      else next[name] = normalizedKey(event.key);
+    }
     patch({ expressionHotkeys: next });
     renderExpressions();
   };
@@ -844,9 +892,14 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
   bindRange('#hand-tracking-fps', '#hand-tracking-fps-output', (next) => patch({ handTrackingFps: next }));
   bindSelect('#hand-tracking-quality', (quality) => { if (isHandTrackingQuality(quality)) patch({ handTrackingQuality: quality }); });
   $('#hand-tracking-worker').addEventListener('change', (event) => patch({ handTrackingWorker: (event.target as HTMLInputElement).checked }));
+  $('#invert-head-turn').addEventListener('change', (event) => patch({ invertHeadTurn: (event.target as HTMLInputElement).checked }));
+  $('#experimental-axis-lock').addEventListener('change', (event) => patch({ experimentalAxisLock: (event.target as HTMLInputElement).checked }));
+  $('#camera-assistant').addEventListener('change', (event) => patch({ cameraAssistant: (event.target as HTMLInputElement).checked }));
   bindRange('#hand-arm-sensitivity', '#hand-arm-sensitivity-output', (next) => patch({ handArmSensitivity: next }));
   bindRange('#hand-movement-range', '#hand-movement-range-output', (next) => patch({ handMovementRange: next }));
   bindRange('#hand-depth-sensitivity', '#hand-depth-sensitivity-output', (next) => patch({ handDepthSensitivity: next }));
+  $('#calibrate-hands').addEventListener('click', events.onCalibrateHands);
+  $('#clear-hand-calibration').addEventListener('click', () => { patch({ handCalibration: null }); $('#clear-hand-calibration').hidden = true; $('#hand-calibration-status').textContent = t('handNotCalibrated'); });
   bindRange('#hand-finger-smoothing', '#hand-finger-smoothing-output', (next) => patch({ handFingerSmoothing: next }));
   bindRange('#hand-gesture-snap-strength', '#hand-gesture-snap-strength-output', (next) => patch({ handGestureSnapStrength: next }));
   $('#hand-finger-tracking').addEventListener('change', (event) => patch({ handFingerTracking: (event.target as HTMLInputElement).checked }));
@@ -924,6 +977,9 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
     if (!Number.isInteger(port) || port < 1 || port > 65535) { input.value = String(settings.vrchatOscPort); return; }
     patch({ vrchatOscPort: port });
   });
+  const vrchatExpressionsHost = root.querySelector<HTMLElement>('#vrchat-expressions');
+  const vrchatPanel = vrchatExpressionsHost?.closest('details') ?? null;
+  const vrchatExpressions = vrchatExpressionsHost ? createVrchatExpressionPanel(vrchatExpressionsHost, t, settings.vrchatExpressionMappings, (vrchatExpressionMappings) => patch({ vrchatExpressionMappings })) : undefined;
   const setVirtualCameraColor = (color: string) => { if (!/^#[0-9a-f]{6}$/i.test(color)) return; value<HTMLInputElement>('#virtual-camera-color').value = color; value<HTMLInputElement>('#virtual-camera-hex').value = color.toLowerCase(); patch({ virtualCameraBackgroundColor: color.toLowerCase() }); };
   $('#virtual-camera-color').addEventListener('input', (event) => setVirtualCameraColor((event.target as HTMLInputElement).value));
   $('#virtual-camera-hex').addEventListener('change', (event) => setVirtualCameraColor((event.target as HTMLInputElement).value));
@@ -953,7 +1009,12 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
   };
   bindSelect('#microphone', updateMicrophone);
   bindSelect('#home-microphone', updateMicrophone);
-  bindSelect('#home-camera', (id) => patch({ cameraId: id }));
+  bindSelect('#home-camera', (id) => {
+    patch({ cameraId: id });
+    // One camera choice: the PNGTuber's Follow the head list shows it too.
+    const headCamera = root.querySelector<HTMLSelectElement>('#png-head-camera');
+    if (headCamera) headCamera.value = id === PHONE_LINK_CAMERA ? '' : id;
+  });
   const applyPerformance = (preset: string) => {
     const next = performancePatch(preset as PerformancePreset);
     patch(next);
@@ -968,6 +1029,9 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
     if (next.handTrackingFps !== undefined) { value<HTMLInputElement>('#hand-tracking-fps').value = String(next.handTrackingFps); $('#hand-tracking-fps-output').textContent = String(next.handTrackingFps); }
     if (next.handTrackingQuality !== undefined) value<HTMLSelectElement>('#hand-tracking-quality').value = next.handTrackingQuality;
     if (next.handTrackingWorker !== undefined) value<HTMLInputElement>('#hand-tracking-worker').checked = next.handTrackingWorker;
+    if (next.invertHeadTurn !== undefined) value<HTMLInputElement>('#invert-head-turn').checked = next.invertHeadTurn;
+    if (next.experimentalAxisLock !== undefined) value<HTMLInputElement>('#experimental-axis-lock').checked = next.experimentalAxisLock;
+    if (next.cameraAssistant !== undefined) value<HTMLInputElement>('#camera-assistant').checked = next.cameraAssistant;
     if (next.lowLightMode !== undefined) value<HTMLInputElement>('#low-light').checked = next.lowLightMode;
     if (next.highLightMode !== undefined) value<HTMLInputElement>('#high-light').checked = next.highLightMode;
   };
@@ -1012,6 +1076,7 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
   // A new channel is checked at the next start, and a release skipped on the old one is offered again.
   $('#app-update-channel').addEventListener('change', (event) => patchApplication({ updateChannel: (event.target as HTMLSelectElement).value === 'beta' ? 'beta' : 'stable', lastUpdateCheck: 0, skippedUpdateVersion: '' }));
   $('#check-updates').addEventListener('click', events.onCheckUpdates);
+  document.querySelector('#camera-users-check')?.addEventListener('click', events.onCheckCameraUsers);
   // Off hides every way into the Debug tab (body.debug-tools-off in style.css) and leaves it if open.
   const applyDebugTools = (enabled: boolean) => {
     document.body.classList.toggle('debug-tools-off', !enabled);
@@ -1023,7 +1088,7 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
   // Absent on a phone: the survey covers Windows and Linux only.
   root.querySelector('#app-hardware-survey')?.addEventListener('change', (event) => patchApplication({ hardwareSurvey: (event.target as HTMLInputElement).checked ? 'yes' : 'no' }));
   root.querySelector('#hardware-survey-preview')?.addEventListener('click', events.onHardwareSurveyPreview);
-  $('#app-extensions').addEventListener('change', (event) => { const enabled = (event.target as HTMLInputElement).checked; patchApplication({ enableExtensions: enabled }); $('#install-extension').toggleAttribute('disabled', !enabled); root.querySelectorAll<HTMLInputElement>('[data-toggle-extension]').forEach((input) => { input.disabled = !enabled; }); });
+  $('#app-extensions').addEventListener('change', (event) => { const enabled = (event.target as HTMLInputElement).checked; patchApplication({ enableExtensions: enabled }); $('#install-extension').toggleAttribute('disabled', !enabled); root.querySelectorAll<HTMLInputElement>('[data-toggle-extension]').forEach((input) => { input.disabled = !enabled; }); $('#modules-extensions-off').hidden = enabled; });
   $('#install-extension').addEventListener('click', events.onInstallExtension);
   // ---- Settings → Phone camera (absent on a phone, which is the camera itself).
   let phoneServerStatus: PhoneServerStatus = { state: 'stopped' };
@@ -1118,6 +1183,9 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
       const local = selected === PHONE_LINK_CAMERA ? '' : selected;
       const options = deviceOptions(cameras, local, t('camera'), t) + (phone ? `<option value="${PHONE_LINK_CAMERA}">${t('phoneLinkCamera')}</option>` : '');
       for (const selector of ['#camera', '#home-camera']) { const camera = value<HTMLSelectElement>(selector); camera.innerHTML = options; camera.value = phone ? selected : local; }
+      // PNGTuber → Follow the head: the same cameras, local only (its light session does not pair a phone).
+      const headCamera = root.querySelector<HTMLSelectElement>('#png-head-camera');
+      if (headCamera) { headCamera.innerHTML = deviceOptions(cameras, local, t('camera'), t); headCamera.value = local; }
     },
     setCameraModes(modes, selected, state) {
       const select = value<HTMLSelectElement>('#camera-mode');
@@ -1164,9 +1232,19 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
     setExtensions(extensions) {
       shownExtensions = extensions;
       // No virtual camera driver exists on a phone: the module would only be a dead switch there.
-      const modules = extensions.filter((extension) => extension.type === 'module' && !(mobile && extension.id === 'vtuber-lite.virtual-camera') && ['vtuber-lite.accessory-studio', 'vtuber-lite.avatar-collisions', 'vtuber-lite.throwables', 'vtuber-lite.stream-integrations', 'vtuber-lite.extension-sdk', 'vtuber-lite.virtual-camera', 'vtuber-lite.hand-props'].includes(extension.id));
+      const modules = extensions.filter((extension) => extension.type === 'module' && !(mobile && extension.id === 'vtuber-lite.virtual-camera') && ['vtuber-lite.accessory-studio', 'vtuber-lite.avatar-collisions', 'vtuber-lite.throwables', 'vtuber-lite.stream-integrations', 'vtuber-lite.extension-sdk', 'vtuber-lite.virtual-camera', 'vtuber-lite.hand-props', 'vtuber-lite.obs-websocket'].includes(extension.id));
       const plugins = extensions.filter((extension) => extension.type !== 'module');
-      const render = (items: ExtensionManifest[], compact = false) => items.length ? items.map((extension) => `<article class="extension-item ${compact ? 'compact' : ''}"><div><strong>${escapeHtml(extension.name)}</strong><small>v${escapeHtml(extension.version)} · ${escapeHtml(extensionDescription(extension.id, extension.description ?? '', t))}${extension.performanceCost === 'high' ? ` · ${t('mediumHighPc')}` : ''}</small></div><label class="check"><input type="checkbox" data-toggle-extension="${escapeHtml(extension.id)}" ${extension.enabled ? 'checked' : ''} ${applicationSettings.enableExtensions ? '' : 'disabled'} /> ${t('active')}</label>${newerVersion(extension) ? `<button class="primary" data-extension-update="${escapeHtml(extension.id)}" title="${escapeHtml(t('extensionUpdateHint'))}">${escapeHtml(t('extensionUpdate').replace('{version}', newerVersion(extension)!))}</button>` : ''}${extension.bundled ? '' : `<button data-delete-extension="${escapeHtml(extension.id)}">${t('delete')}</button>`}</article>`).join('') : `<p class="empty-state">${t('noExtensions')}</p>`;
+      // Manifest format 1 plugins: icon, author, license and a link to their website.
+      const pluginIcon = (extension: ExtensionManifest) => {
+        if (extension.bundled || !extension.icon || !extension.installPath) return '';
+        try { return `<img class="extension-icon" src="${escapeHtml(convertFileSrc(`${extension.installPath.replace(/[\\/]$/, '')}/${extension.icon}`))}" alt="" />`; } catch { return ''; }
+      };
+      const pluginMeta = (extension: ExtensionManifest) => extension.bundled ? '' : [
+        extension.author ? escapeHtml(t('extensionByAuthor').replace('{author}', extension.author.name)) : '',
+        extension.license ? escapeHtml(t('extensionLicense').replace('{license}', extension.license)) : ''
+      ].filter(Boolean).map((text) => ` · ${text}`).join('');
+      const pluginHomepage = (extension: ExtensionManifest) => !extension.bundled && extension.homepage ? `<button type="button" class="extension-homepage" data-extension-homepage="${escapeHtml(extension.id)}" title="${escapeHtml(t('extensionHomepageHint'))}">${escapeHtml(t('extensionHomepage'))} ↗</button>` : '';
+      const render = (items: ExtensionManifest[], compact = false) => items.length ? items.map((extension) => `<article class="extension-item ${compact ? 'compact' : ''}"><div class="${pluginIcon(extension) ? 'extension-with-icon' : ''}">${pluginIcon(extension)}<div><strong>${escapeHtml(extension.name)}</strong><small>v${escapeHtml(extension.version)}${pluginMeta(extension)} · ${escapeHtml(extensionDescription(extension.id, extension.description ?? '', t))}${extension.performanceCost === 'high' ? ` · ${t('mediumHighPc')}` : ''}</small>${pluginHomepage(extension)}</div></div><label class="check"><input type="checkbox" data-toggle-extension="${escapeHtml(extension.id)}" aria-label="${escapeHtml(`${extension.name}: ${t('active')}`)}" ${extension.enabled ? 'checked' : ''} ${applicationSettings.enableExtensions ? '' : 'disabled'} /> ${t('active')}</label>${newerVersion(extension) ? `<button class="primary" data-extension-update="${escapeHtml(extension.id)}" title="${escapeHtml(t('extensionUpdateHint'))}">${escapeHtml(t('extensionUpdate').replace('{version}', newerVersion(extension)!))}</button>` : ''}${extension.bundled ? '' : `<button type="button" class="danger" data-delete-extension="${escapeHtml(extension.id)}">${t('delete')}</button>`}</article>`).join('') : `<p class="empty-state">${t('noExtensions')}</p>`;
       $('#module-list').innerHTML = render(modules);
       $('#module-list-editor').innerHTML = render(modules, true);
       $('#plugin-list').innerHTML = render(plugins);
@@ -1199,6 +1277,7 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
       avatarExpressions = expressions;
       renderExpressions();
       mappingPanel.setExpressions(expressions);
+      vrchatExpressions?.setExpressions(expressions);
     },
     resetExpressionControls(expressionSettings) {
       settings = {
@@ -1217,6 +1296,7 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
       renderExpressions();
     },
     triggerExpression(expression) { toggleExpression(expression); },
+    setExpressionActive(expression, active) { if (expression !== 'neutral' && activeExpressions.has(expression) !== active) toggleExpression(expression); },
     setMappingLevels(signals, outputs) { mappingPanel.setLevels(signals, outputs); },
     setNeutralCapturing(capturing) { mappingPanel.setNeutralCapturing(capturing); },
     setPerfectSyncDetection(detection) { mappingPanel.setDetection(detection); },
@@ -1291,8 +1371,12 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
       $('#clear-gaze-calibration').hidden = Boolean(step) || !calibrated;
       $('#gaze-calibration-status').textContent = step ? t(GAZE_STEP_LABELS[step][1]) : t(calibrated ? gazeCalibratedKey : 'gazeNotCalibrated');
     }
+    , setHandCalibrationState(calibrated) {
+      $('#clear-hand-calibration').hidden = !calibrated;
+      $('#hand-calibration-status').textContent = t(calibrated ? 'handCalibrated' : 'handNotCalibrated');
+    }
     , syncCalibrationControls(next) {
-      settings = { ...settings, eyeCalibration: next.eyeCalibration, gazeCalibration: next.gazeCalibration, gazeAuto: next.gazeAuto, eyeOpenness: next.eyeOpenness, glassesTrackingMode: next.glassesTrackingMode, lowLightMode: next.lowLightMode, highLightMode: next.highLightMode, trackingStability: next.trackingStability, keepCameraFrameRate: next.keepCameraFrameRate };
+      settings = { ...settings, eyeCalibration: next.eyeCalibration, gazeCalibration: next.gazeCalibration, gazeAuto: next.gazeAuto, handCalibration: next.handCalibration, eyeOpenness: next.eyeOpenness, glassesTrackingMode: next.glassesTrackingMode, lowLightMode: next.lowLightMode, highLightMode: next.highLightMode, trackingStability: next.trackingStability, keepCameraFrameRate: next.keepCameraFrameRate };
       value<HTMLInputElement>('#glasses-tracking-mode').checked = next.glassesTrackingMode;
       value<HTMLInputElement>('#low-light').checked = next.lowLightMode;
       value<HTMLInputElement>('#high-light').checked = next.highLightMode;
@@ -1304,8 +1388,15 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
       }
       this.setEyeCalibrationState(undefined, 0, Boolean(next.eyeCalibration));
       this.setGazeCalibrationState(undefined, 0, Boolean(next.gazeCalibration));
+      this.setHandCalibrationState(Boolean(next.handCalibration));
     }
     , setCalibrationCountdown(seconds) { const output = $('#calibration-countdown'); output.textContent = seconds && seconds > 0 ? String(seconds) : ''; $('#hud-calibrate').classList.toggle('counting', Boolean(seconds && seconds > 0)); $('#calibrate-tracking').textContent = seconds && seconds > 0 ? `${t('lookForward')} · ${seconds}` : t('calibrate'); }
+    , setCameraUsersResult(text) {
+      const result = document.querySelector<HTMLElement>('#camera-users-result');
+      if (!result) return;
+      result.textContent = text;
+      result.hidden = !text;
+    }
     , setHardwareDevices(devices) {
       const tracking = value<HTMLSelectElement>('#tracking-device');
       const graphics = value<HTMLSelectElement>('#graphics-adapter');
@@ -1338,16 +1429,20 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
       if (hint) hint.textContent = t(available ? nativeEngineHint() : 'nativeTrackingUnavailable');
       $('#keep-frame-rate-row').hidden = !available || settings.trackingEngine !== 'native';
     },
-    setVrchatOscStatus(state, error, avatar) {
+    setVrchatAvatarParameters(avatar) { vrchatExpressions?.setAvatar(avatar); },
+    vrchatMappingPanelOpen() { return Boolean(vrchatPanel?.open && !vrchatPanel.hidden); },
+    setVrchatOscStatus(state, error, avatar, mappings = {}) {
       const status = root.querySelector<HTMLElement>('#vrchat-osc-status');
       if (!status) return;
       status.classList.toggle('error', state === 'error');
-      // Sending to an avatar without face tracking parameters moves nothing: shown as a warning.
-      const noFaceTracking = state === 'sending' && Boolean(avatar?.name) && avatar?.faceTracking === false;
+      // Sending to an avatar without face tracking parameters moves nothing: shown as a warning,
+      // unless the app's expressions are mapped to its own parameters (then those move it).
+      const notice = vrchatOscNotice(state === 'sending', avatar, mappings);
+      const noFaceTracking = notice === 'no-face-tracking';
       const shown = noFaceTracking ? 'waiting' : state;
       status.dataset.state = shown;
       root.querySelector<HTMLElement>('.osc-state-dot')?.setAttribute('data-state', shown);
-      status.textContent = state === 'error' ? `${t('vrchatOscError')} ${error}` : t(state === 'sending' ? 'vrchatOscSending' : state === 'waiting' ? 'vrchatOscWaiting' : 'vrchatOscOff');
+      status.textContent = state === 'error' ? `${t('vrchatOscError')} ${error}` : t(notice === 'expressions-only' ? 'vrchatOscSendingExpressions' : state === 'sending' ? 'vrchatOscSending' : state === 'waiting' ? 'vrchatOscWaiting' : 'vrchatOscOff');
       // The avatar whose OSC config the values follow (VRChat on this PC); a wrong guess is fixed by changing avatar in VRChat.
       if (state !== 'off' && state !== 'error' && avatar?.name) status.textContent += ` ${t('vrchatOscAvatar')} ${avatar.name}`;
       // The warning goes on its own line under the chip, which stays one short line.
@@ -1593,5 +1688,6 @@ function extensionDescription(id: string, fallback: string, t: Translate): strin
   if (id === 'vtuber-lite.extension-sdk') return t('extensionSdkDescription');
   if (id === 'vtuber-lite.virtual-camera') return t('virtualCameraModuleDescription');
   if (id === 'vtuber-lite.hand-props') return t('propsModuleDescription');
+  if (id === 'vtuber-lite.obs-websocket') return t('obsModuleDescription');
   return fallback;
 }

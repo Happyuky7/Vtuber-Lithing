@@ -1,0 +1,411 @@
+{
+  "appVersion": "1.1.0",
+  "source": "commit 534c59b (\"1.1.0: the version the app shows\"): defaultSettings plus user changes",
+  "settingsVersion": 37,
+  "settings": {
+    "cameraId": "cam-123",
+    "microphoneId": "mic-456",
+    "microphoneMouthEnabled": false,
+    "microphoneSensitivity": 1.4,
+    "lowLightMode": true,
+    "highLightMode": false,
+    "handTracking": false,
+    "handTrackingFps": 20,
+    "handTrackingQuality": "precise",
+    "handTrackingWorker": false,
+    "detectionThread": "worker",
+    "trackingEngine": "native",
+    "detectionWorkerFallback": true,
+    "cameraModes": {
+      "USB Camera": {
+        "format": "MJPG",
+        "width": 1280,
+        "height": 720,
+        "fps": 30
+      }
+    },
+    "keepCameraFrameRate": false,
+    "motionPrediction": false,
+    "handArmSensitivity": 1,
+    "handMovementRange": 1.35,
+    "handDepthSensitivity": 1,
+    "armRestAngle": 68,
+    "handFingerTracking": true,
+    "handFingerSmoothing": 0.5,
+    "handGestureSnapping": true,
+    "handGestureSnapStrength": 0.6,
+    "mirrorHandTracking": true,
+    "mirrorFaceTracking": true,
+    "glassesTrackingMode": true,
+    "eyeOpenness": 0.65,
+    "vtubeStudioModelId": "model-abc",
+    "vrchatOscEnabled": true,
+    "vrchatOscHost": "192.168.1.50",
+    "vrchatOscPort": 9001,
+    "eyeCalibration": {
+      "right": {
+        "blink": {
+          "open": 0.1,
+          "closed": 0.8
+        },
+        "gap": {
+          "open": 0.3,
+          "closed": 0.05
+        },
+        "iris": {
+          "open": 0.9,
+          "closed": 0.2
+        }
+      },
+      "left": {
+        "blink": {
+          "open": 0.12,
+          "closed": 0.82
+        },
+        "gap": {
+          "open": 0.31,
+          "closed": 0.06
+        },
+        "iris": {
+          "open": 0.88,
+          "closed": 0.22
+        }
+      },
+      "capturedAt": 1764000000000
+    },
+    "gazeCalibration": {
+      "center": {
+        "x": 0.01,
+        "y": -0.02
+      },
+      "left": -0.3,
+      "right": 0.32,
+      "up": 0.2,
+      "down": -0.22,
+      "capturedAt": 1764000000000
+    },
+    "gazeAuto": false,
+    "mouthOnlyMode": false,
+    "idleAnimation": false,
+    "performancePreset": "balanced",
+    "adaptivePerformance": true,
+    "trackingDelegate": "GPU",
+    "locale": "es",
+    "renderFpsLimit": 60,
+    "trackingFrameSkip": 2,
+    "faceTrackingFps": 30,
+    "trackingStability": 0.5,
+    "mouthSensitivity": 1,
+    "mouthThreshold": 0.12,
+    "mouthMax": 0.62,
+    "mouthSmoothing": 0.18,
+    "headSensitivity": 1.65,
+    "bodyMovementRange": 1.35,
+    "eyeSensitivity": 0.9,
+    "expressionTracking": {
+      "mouth": true,
+      "blink": true,
+      "happy": false,
+      "angry": false,
+      "surprised": false
+    },
+    "expressionMapping": {
+      "mouthMode": "visemes",
+      "micVisemes": true,
+      "conflicts": true,
+      "smoothing": 0.72,
+      "rules": {
+        "mouthOpen": {
+          "enabled": true,
+          "target": "aa",
+          "sensitivity": 1,
+          "threshold": 0
+        },
+        "visemeAa": {
+          "enabled": true,
+          "target": "aa",
+          "sensitivity": 1,
+          "threshold": 0
+        },
+        "visemeIh": {
+          "enabled": true,
+          "target": "ih",
+          "sensitivity": 1,
+          "threshold": 0
+        },
+        "visemeOu": {
+          "enabled": true,
+          "target": "ou",
+          "sensitivity": 1,
+          "threshold": 0
+        },
+        "visemeEe": {
+          "enabled": true,
+          "target": "ee",
+          "sensitivity": 1,
+          "threshold": 0
+        },
+        "visemeOh": {
+          "enabled": true,
+          "target": "oh",
+          "sensitivity": 1,
+          "threshold": 0
+        },
+        "blinkLeft": {
+          "enabled": true,
+          "target": "blinkLeft",
+          "sensitivity": 1,
+          "threshold": 0
+        },
+        "blinkRight": {
+          "enabled": true,
+          "target": "blinkRight",
+          "sensitivity": 1,
+          "threshold": 0
+        },
+        "squintLeft": {
+          "enabled": false,
+          "target": "blinkLeft",
+          "sensitivity": 0.6,
+          "threshold": 0.15
+        },
+        "squintRight": {
+          "enabled": false,
+          "target": "blinkRight",
+          "sensitivity": 0.6,
+          "threshold": 0.15
+        },
+        "lookUp": {
+          "enabled": true,
+          "target": "lookUp",
+          "sensitivity": 1,
+          "threshold": 0
+        },
+        "lookDown": {
+          "enabled": true,
+          "target": "lookDown",
+          "sensitivity": 1,
+          "threshold": 0
+        },
+        "lookLeft": {
+          "enabled": true,
+          "target": "lookLeft",
+          "sensitivity": 1,
+          "threshold": 0
+        },
+        "lookRight": {
+          "enabled": true,
+          "target": "lookRight",
+          "sensitivity": 1,
+          "threshold": 0
+        },
+        "happy": {
+          "enabled": false,
+          "target": "happy",
+          "sensitivity": 1.2,
+          "threshold": 0.18
+        },
+        "angry": {
+          "enabled": false,
+          "target": "angry",
+          "sensitivity": 1.3,
+          "threshold": 0.22
+        },
+        "sad": {
+          "enabled": false,
+          "target": "sad",
+          "sensitivity": 1.4,
+          "threshold": 0.2
+        },
+        "surprised": {
+          "enabled": false,
+          "target": "surprised",
+          "sensitivity": 1.3,
+          "threshold": 0.28
+        },
+        "relaxed": {
+          "enabled": false,
+          "target": "relaxed",
+          "sensitivity": 1.2,
+          "threshold": 0.3
+        },
+        "cheekPuff": {
+          "enabled": false,
+          "target": "",
+          "sensitivity": 1.8,
+          "threshold": 0.08
+        },
+        "cheekSquintLeft": {
+          "enabled": false,
+          "target": "",
+          "sensitivity": 1.6,
+          "threshold": 0.1
+        },
+        "cheekSquintRight": {
+          "enabled": false,
+          "target": "",
+          "sensitivity": 1.6,
+          "threshold": 0.1
+        },
+        "tongueOut": {
+          "enabled": false,
+          "target": "",
+          "sensitivity": 1,
+          "threshold": 0.1
+        },
+        "tongueLeft": {
+          "enabled": false,
+          "target": "",
+          "sensitivity": 1,
+          "threshold": 0.2
+        },
+        "tongueRight": {
+          "enabled": false,
+          "target": "",
+          "sensitivity": 1,
+          "threshold": 0.2
+        },
+        "tongueUp": {
+          "enabled": false,
+          "target": "",
+          "sensitivity": 1,
+          "threshold": 0.2
+        },
+        "tongueDown": {
+          "enabled": false,
+          "target": "",
+          "sensitivity": 1,
+          "threshold": 0.2
+        }
+      },
+      "neutral": {}
+    },
+    "perfectSync": {
+      "mode": "expressions",
+      "smoothing": 0.35,
+      "strength": 1,
+      "shapes": {},
+      "suggestionDismissed": false,
+      "steady": true,
+      "tongue": {
+        "sensitivity": 1,
+        "inLevel": 0.08,
+        "outLevel": 0.46,
+        "lipDamping": 0.8
+      },
+      "cheeks": {
+        "sensitivity": 1,
+        "relaxedLevel": 0,
+        "puffedLevel": 0
+      }
+    },
+    "customExpressions": [],
+    "expressionHotkeys": {
+      "happy": "H",
+      "angry": "J"
+    },
+    "expressionGestures": {
+      "happy": {
+        "gesture": "thumbs-up",
+        "hand": "right"
+      },
+      "surprised": {
+        "gesture": "open",
+        "hand": "both",
+        "rightGesture": "fist"
+      }
+    },
+    "activeExpressions": [
+      "happy"
+    ],
+    "avatarTransform": {
+      "positionX": 0.1,
+      "positionY": -0.2,
+      "positionZ": 0,
+      "scale": 1.1,
+      "rotationX": 0.05,
+      "rotationY": 0.3,
+      "rotationZ": -0.1
+    },
+    "cameraFraming": {
+      "height": 1.4,
+      "distance": 2.2,
+      "fov": 28
+    },
+    "lighting": {
+      "ambient": 0.7,
+      "key": 1.1,
+      "fill": 0.4,
+      "rim": 0.2,
+      "toonSoftness": 0.6,
+      "darkClothesLift": 0.25
+    },
+    "backgroundMode": "chroma",
+    "chromaColor": "#0000ff",
+    "virtualCameraUseStreamBackground": true,
+    "virtualCameraBackgroundColor": "#505050",
+    "virtualCameraBackgroundImage": "",
+    "virtualCameraResolution": "1280x720",
+    "virtualCameraFps": 30,
+    "virtualCameraMirror": true,
+    "alwaysOnTop": false,
+    "springBones": true,
+    "shadingRepair": "standard",
+    "quality": "medium",
+    "accessories": [
+      {
+        "id": "acc-1",
+        "name": "Hat",
+        "kind": "external",
+        "anchor": "head",
+        "path": "C:/Models/hat.glb",
+        "transform": {
+          "position": [
+            0,
+            0.1,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "visible": true
+      }
+    ],
+    "props": {
+      "items": [],
+      "activeId": "",
+      "hand": "right",
+      "holding": false,
+      "toggleHotkey": "B",
+      "drinkHotkey": "N",
+      "gestureMode": "hold",
+      "autoDrink": true,
+      "mouthDistance": 1.7,
+      "fitToHand": true,
+      "sway": true,
+      "refillSeconds": 6,
+      "sipRate": 0.12,
+      "mouthOffset": [
+        0,
+        0
+      ]
+    },
+    "vrmAnimations": [
+      {
+        "id": "anim-1",
+        "name": "Wave",
+        "path": "library://animations/wave.vrma",
+        "hotkey": "W",
+        "loop": false
+      }
+    ]
+  }
+}

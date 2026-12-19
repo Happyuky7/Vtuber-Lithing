@@ -527,14 +527,6 @@
 :root[data-platform="mobile"] .accessory-modes button { min-height: 42px; padding: 6px 3px; font-size: calc(11px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .accessory-xyz { gap: 6px; }
 :root[data-platform="mobile"] .accessory-xyz input { min-height: 40px; padding: 8px; font-size: calc(16px * var(--text-scale, 1)); }
-:root[data-platform="mobile"] .throwables-panel .throwable-grid button { min-height: 42px; font-size: calc(12px * var(--text-scale, 1)); }
-:root[data-platform="mobile"] .throwables-panel .throwable-item { grid-template-columns: minmax(0, 1fr); }
-:root[data-platform="mobile"] .throwables-panel .throwable-item label { grid-template-columns: minmax(0, 1fr) 68px; font-size: calc(13px * var(--text-scale, 1)); }
-:root[data-platform="mobile"] .throwables-panel .throwable-item input,
-:root[data-platform="mobile"] .collision-limit { width: 68px; min-height: 38px; font-size: calc(16px * var(--text-scale, 1)); }
-:root[data-platform="mobile"] .throwable-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-:root[data-platform="mobile"] .throwables-panel .throwable-item button { min-height: 38px; font-size: calc(12px * var(--text-scale, 1)); }
-:root[data-platform="mobile"] .throwable-settings { grid-template-columns: 1fr; }
 :root[data-platform="mobile"] .sdk-actions { grid-template-columns: 1fr; gap: 6px; }
 :root[data-platform="mobile"] .sdk-actions button { min-height: 42px; font-size: calc(12px * var(--text-scale, 1)); }
 :root[data-platform="mobile"] .sdk-panel pre { font-size: calc(10px * var(--text-scale, 1)); }

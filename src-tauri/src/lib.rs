@@ -1,11 +1,13 @@
 mod app_storage;
 mod app_updates;
+mod camera_users;
 mod commands;
 mod extension_hotkeys;
 mod extension_net;
 mod file_library;
 mod hardware_survey;
 mod public_storage;
+mod secure_store;
 mod legacy_data;
 mod phone_link;
 mod virtual_camera;
@@ -65,6 +67,7 @@ pub fn run() {
             app_storage::restart_app,
             commands::dev_extensions,
             commands::list_hardware_devices,
+            camera_users::camera_users,
             commands::save_avatar_profile_json,
             commands::delete_avatar_profile_json,
             commands::write_settings_file,
@@ -85,6 +88,10 @@ pub fn run() {
             public_storage::public_write_finish,
             public_storage::public_write_abort,
             public_storage::public_write_text,
+            secure_store::secure_store_available,
+            secure_store::secure_secret_get,
+            secure_store::secure_secret_set,
+            secure_store::secure_secret_delete,
             virtual_camera::virtual_camera_driver_status,
             virtual_camera::install_virtual_camera_driver,
             virtual_camera::start_virtual_camera,
@@ -95,6 +102,8 @@ pub fn run() {
             phone_link::phone_link_send,
             vrchat_osc::vrchat_osc_configure,
             vrchat_osc::vrchat_osc_send,
+            vrchat_osc::vrchat_osc_avatar_parameters,
+            vrchat_osc::vrchat_osc_send_parameters,
             app_updates::update_check,
             app_updates::update_install,
             hardware_survey::hardware_survey_available,

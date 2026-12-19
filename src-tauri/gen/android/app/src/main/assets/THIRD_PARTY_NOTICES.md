@@ -45,6 +45,7 @@ Versions are the ones in `pnpm-lock.yaml` and `src-tauri/Cargo.lock` for the
 | [ring](https://github.com/briansmith/ring) | Apache-2.0 AND ISC | Cryptography for rustls |
 | [webpki-roots](https://github.com/rustls/webpki-roots) | CDLA-Permissive-2.0 | Mozilla's root certificates |
 | [zip](https://github.com/zip-rs/zip2) | MIT | Extension packages |
+| [keyring](https://github.com/hwchen/keyring-rs), [dbus-secret-service](https://github.com/brotskydotcom/dbus-secret-service) | MIT OR Apache-2.0 | Twitch and YouTube secrets in the system's credential store (Windows and Linux) |
 | [serde](https://github.com/serde-rs/serde), [serde_json](https://github.com/serde-rs/json), [base64](https://github.com/marshallpierce/rust-base64), [url](https://github.com/servo/rust-url), [image](https://github.com/image-rs/image), [windows-rs](https://github.com/microsoft/windows-rs) | MIT OR Apache-2.0 | |
 
 The program also links about 340 smaller Rust crates. Almost all of them are

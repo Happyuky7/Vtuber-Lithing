@@ -12,6 +12,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { TrackingData } from './face-tracker';
 import { computeFaceSources, FACE_SOURCES, type FaceSource, type FaceSourceExtras } from './perfect-sync';
+import { ParameterSendFilter, parameterTargets, type ParameterTarget, type VrchatAvatarParameters, type VrchatExpressionBinding } from './vrchat-expressions';
 
 export type VrchatOscState =
   /** Switched off. */
@@ -24,7 +25,7 @@ export type VrchatOscState =
   | 'error';
 
 /** The worn VRChat avatar, from its OSC config on this PC ('' name when unknown). */
-export interface VrchatAvatar { name: string; faceTracking: boolean }
+export interface VrchatAvatar { name: string; faceTracking: boolean; id?: string }
 
 export const VRCHAT_OSC_DEFAULT_HOST = '127.0.0.1';
 /** VRChat's default OSC input port (docs.vrchat.com/docs/osc-overview). */
@@ -36,6 +37,8 @@ const SEND_INTERVAL_MS = 1000 / 45;
 const EPSILON = 0.004;
 /** Everything is sent again this often, so an avatar switched in VRChat (or OSC turned on late) catches up. */
 const REFRESH_MS = 2000;
+/** How often the worn avatar and its parameter list are asked for (the Rust side reads VRChat's log at most this often too). */
+const AVATAR_POLL_MS = 3000;
 
 const SOURCE_INDEX = new Map<FaceSource, number>(FACE_SOURCES.map((name, index) => [name, index]));
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
@@ -175,26 +178,46 @@ export class VrchatOscLink {
   /** Last value sent, by name. */
   private readonly sent = new Map<string, number>();
   private readonly onState: (state: VrchatOscState, error: string, avatar: VrchatAvatar) => void;
+  /** Expressions to avatar parameters (experimental, see vrchat-expressions.ts). */
+  private parameters: VrchatAvatarParameters | null = null;
+  private parametersKey = '';
+  private pollInFlight = false;
+  private lastPoll = -Infinity;
+  private parametersInFlight = false;
+  private lastParametersSent = -Infinity;
+  private readonly parameterFilter = new ParameterSendFilter();
+  private readonly targets = new Map<string, ParameterTarget>();
+  private readonly sentValue = (name: string): number | undefined => this.parameterFilter.sentValue(name);
+  /** Called when the worn avatar or its parameter list changes (null: none known). */
+  onParameters?: (avatar: VrchatAvatarParameters | null) => void;
 
   constructor(onState: (state: VrchatOscState, error: string, avatar: VrchatAvatar) => void) { this.onState = onState; }
+
+  /** The worn avatar's own parameters, when VRChat runs on this PC and its config was found. */
+  get avatarParameters(): VrchatAvatarParameters | null { return this.parameters; }
 
   get current(): VrchatOscState { return this.state; }
   /** The sender's message while the state is 'error'. */
   get lastError(): string { return this.error; }
   /** The VRChat avatar being driven ('' name when unknown). */
-  get avatarInfo(): VrchatAvatar { return { name: this.avatar, faceTracking: this.faceTracking }; }
+  get avatarInfo(): VrchatAvatar { return { name: this.avatar, faceTracking: this.faceTracking, id: this.parameters?.id }; }
 
   /** Applies the settings; does nothing when they did not change. */
   configure(enabled: boolean, host: string, port: number): void {
     host = host.trim() || VRCHAT_OSC_DEFAULT_HOST;
     if (enabled === this.enabled && host === this.host && port === this.port) return;
+    // Mapped expressions left on go back to their off value before the sender closes or moves.
+    const release = this.ready ? this.parameterFilter.release() : [];
+    this.parameterFilter.reset();
     this.enabled = enabled;
     this.host = host;
     this.port = port;
     this.ready = false;
     this.sent.clear();
     this.hadFace = false;
-    invoke('vrchat_osc_configure', { enabled, host, port }).then(() => {
+    if (!enabled) this.setParameters(null);
+    const released = release.length ? invoke('vrchat_osc_send_parameters', { values: release }).catch(() => undefined) : Promise.resolve();
+    released.then(() => invoke('vrchat_osc_configure', { enabled, host, port })).then(() => {
       // A later configure() superseded this one.
       if (enabled !== this.enabled || host !== this.host || port !== this.port) return;
       this.ready = enabled;
@@ -246,6 +269,7 @@ export class VrchatOscLink {
     if (!batch.length) return;
     this.inFlight = true;
     invoke<VrchatAvatar | null>('vrchat_osc_send', { values: batch }).then((avatar) => {
+      if (avatar?.id && avatar.id !== this.parameters?.id) this.lastPoll = -Infinity;
       const name = avatar?.name ?? '';
       const faceTracking = avatar?.faceTracking ?? true;
       if (name === this.avatar && faceTracking === this.faceTracking) return;
@@ -255,6 +279,77 @@ export class VrchatOscLink {
       this.sent.clear();
       this.onState(this.state, this.error, this.avatarInfo);
     }, (error: unknown) => this.setState('error', String(error))).finally(() => { this.inFlight = false; });
+  }
+
+  /**
+   * Experimental: the app's expressions to the worn avatar's own parameters. Called
+   * every frame while OSC is on, with the mappings of the avatar `avatarParameters`
+   * names (empty when it has none) and how strongly each expression shows (0..1).
+   * Also keeps the worn avatar and its parameter list up to date for the editor.
+   * Without mappings nothing is sent. `watchAvatar` false (no mapping for any avatar and the
+   * mapping panel closed): the worn avatar is not asked for at all, so OSC alone costs no poll.
+   */
+  sendExpressions(bindings: readonly VrchatExpressionBinding[], levelOf: (expression: string) => number, now: number, watchAvatar = true): void {
+    if (!this.ready) return;
+    if (!watchAvatar) {
+      if (this.parameters) this.forgetParameters();
+      return;
+    }
+    this.pollAvatar(now);
+    if (this.parametersInFlight || now - this.lastParametersSent < SEND_INTERVAL_MS) return;
+    const batch = this.parameterFilter.changes(parameterTargets(this.parameters ? bindings : [], levelOf, this.targets, this.sentValue), now);
+    if (!batch.length) return;
+    this.lastParametersSent = now;
+    this.parametersInFlight = true;
+    invoke<VrchatAvatar | null>('vrchat_osc_send_parameters', { values: batch }).then((avatar) => {
+      if (avatar?.id !== this.parameters?.id) this.lastPoll = -Infinity;
+    }, (error: unknown) => this.setState('error', String(error))).finally(() => { this.parametersInFlight = false; });
+  }
+
+  /** Asks which avatar is worn and what parameters it has, every few seconds. */
+  private pollAvatar(now: number): void {
+    if (this.pollInFlight || now - this.lastPoll < AVATAR_POLL_MS) return;
+    this.lastPoll = now;
+    this.pollInFlight = true;
+    const enabled = this.enabled, host = this.host, port = this.port;
+    invoke<VrchatAvatarParameters | null>('vrchat_osc_avatar_parameters').then((avatar) => {
+      if (enabled !== this.enabled || host !== this.host || port !== this.port) return;
+      if (avatar?.id !== this.parameters?.id) {
+        // The worn avatar's config went missing for a moment (VRChat rereads it): what mappings left on
+        // goes back to its off value first, or the same avatar coming back would keep it on for good.
+        const release = this.parameters && !avatar ? this.parameterFilter.release() : [];
+        this.parameterFilter.reset();
+        if (release.length) void invoke('vrchat_osc_send_parameters', { values: release }).catch(() => undefined);
+      }
+      this.setParameters(avatar ?? null);
+    }, () => undefined).finally(() => { this.pollInFlight = false; });
+  }
+
+  /** The app is closing: mapped expressions left on go back to their off value (best effort, one UDP batch). */
+  release(): void {
+    if (!this.ready) return;
+    const release = this.parameterFilter.release();
+    if (release.length) void invoke('vrchat_osc_send_parameters', { values: release }).catch(() => undefined);
+  }
+
+  /** Stops following the worn avatar: what mappings left on goes back to its off value, the next watch asks again at once. */
+  private forgetParameters(): void {
+    const release = this.parameterFilter.release();
+    this.parameterFilter.reset();
+    if (release.length) void invoke('vrchat_osc_send_parameters', { values: release }).catch(() => undefined);
+    this.lastPoll = -Infinity;
+    this.setParameters(null);
+  }
+
+  private setParameters(avatar: VrchatAvatarParameters | null): void {
+    const key = avatar ? JSON.stringify(avatar) : '';
+    if (key === this.parametersKey) return;
+    const idChanged = avatar?.id !== this.parameters?.id;
+    this.parametersKey = key;
+    this.parameters = avatar;
+    this.onParameters?.(avatar);
+    // The status says whether the worn avatar's expressions are mapped: it needs the avatar id.
+    if (idChanged) this.onState(this.state, this.error, this.avatarInfo);
   }
 
   private setState(state: VrchatOscState, error = ''): void {

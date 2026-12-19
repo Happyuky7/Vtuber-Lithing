@@ -11,6 +11,7 @@ import { deleteStoredAvatar, pickAvatarFile, storedFileUrl } from '../android/av
 import { fileUrl, pickUserFile, usableFilePath } from './file-access';
 import { hotkeysSupported, registerHotkey, unregisterHotkeys } from './extension-hotkeys';
 import { animationNameFromPath, type VrmAnimationEntry } from './vrm-animation-list';
+import { allKeyUses, keyTakenBy, keyTakenMessage, provideKeyUses } from './key-registry';
 import { VrmAnimationPlayer } from './vrm-animations';
 import type { VRM } from '@pixiv/three-vrm';
 import './vrm-animations.css';
@@ -23,8 +24,6 @@ export interface VrmAnimationsDeps {
   getVrm(): VRM | undefined;
   getEntries(): VrmAnimationEntry[];
   setEntries(entries: VrmAnimationEntry[]): void;
-  /** Keys the app already uses (its own controls, the expression keys). */
-  reservedKeys(): string[];
   /** False while the stage shows no VRM avatar (PNGTuber, VTube Studio, the home screen). */
   canPlay(): boolean;
   status(message: string, error?: boolean): void;
@@ -44,6 +43,8 @@ export interface VrmAnimationsView {
   names(): string[];
   /** Plays the animation named `name` (case-insensitive); false when there is none. */
   playByName(name: string, loop?: boolean): boolean;
+  /** Plays the saved animation with this id (Stream Integrations rules); false when there is none or no VRM is on stage. */
+  playById(id: string): boolean;
   stop(): void;
 }
 
@@ -59,6 +60,7 @@ export function createVrmAnimations(deps: VrmAnimationsDeps): VrmAnimationsView 
   /** Entry id → its global shortcut. */
   const globalKeys = new Map<string, string>();
   let hotkeySync = Promise.resolve();
+  provideKeyUses('vrm-animations', () => deps.getEntries().map((item) => ({ id: `vrma:${item.id}`, key: item.hotkey, name: `${t('animationsTitle')}: ${item.name}` })));
 
   function mount(next: HTMLElement | null): void {
     host = next;
@@ -101,8 +103,11 @@ export function createVrmAnimations(deps: VrmAnimationsDeps): VrmAnimationsView 
     const id = pendingKey;
     pendingKey = undefined;
     if (event.key === 'Escape' || event.key === 'Delete' || event.key === 'Backspace') updateEntry(id, { hotkey: '' });
-    else if (isReserved(combo, id)) { deps.status(t('reservedKey'), true); renderList(); }
-    else updateEntry(id, { hotkey: combo });
+    else {
+      const owner = keyTakenBy(combo, `vrma:${id}`);
+      if (owner) { deps.status(keyTakenMessage(t, owner), true); renderList(); }
+      else updateEntry(id, { hotkey: combo });
+    }
   }, true);
   window.addEventListener('keydown', (event) => {
     if (pendingKey || event.repeat) return;
@@ -119,11 +124,6 @@ export function createVrmAnimations(deps: VrmAnimationsDeps): VrmAnimationsView 
 
   function entry(id: string): VrmAnimationEntry | undefined {
     return deps.getEntries().find((item) => item.id === id);
-  }
-
-  function isReserved(combo: string, id: string): boolean {
-    if (deps.reservedKeys().some((key) => sameKey(key, combo))) return true;
-    return deps.getEntries().some((item) => item.id !== id && item.hotkey && sameKey(item.hotkey, combo));
   }
 
   function updateEntry(id: string, patch: Partial<VrmAnimationEntry>): void {
@@ -221,10 +221,15 @@ export function createVrmAnimations(deps: VrmAnimationsDeps): VrmAnimationsView 
       globalKeys.clear();
       for (const item of deps.getEntries()) {
         if (!item.hotkey || !/[+]/.test(item.hotkey)) continue;
-        const result = await registerHotkey(HOTKEY_OWNER, item.hotkey, () => toggle(item.id, 'key'), undefined, deps.reservedKeys);
+        const result = await registerHotkey(HOTKEY_OWNER, item.hotkey, () => toggle(item.id, 'key'), undefined, otherKeys);
         if (result.ok) globalKeys.set(item.id, result.accelerator);
       }
     }).catch((error) => console.warn('[animations] hotkeys', error));
+  }
+
+  /** Every in-window key but the animations' own (a global shortcut may not take one). */
+  function otherKeys(): string[] {
+    return allKeyUses().filter((use) => !use.id.startsWith('vrma:')).map((use) => use.key);
   }
 
   function refresh(): void {
@@ -245,6 +250,11 @@ export function createVrmAnimations(deps: VrmAnimationsDeps): VrmAnimationsView 
       const item = deps.getEntries().find((candidate) => candidate.name.toLowerCase() === wanted);
       if (!item || !deps.canPlay() || !deps.getVrm()) return false;
       return play(loop === undefined ? item : { ...item, loop: Boolean(loop) });
+    },
+    playById: (id) => {
+      const item = entry(id);
+      if (!item || !deps.canPlay() || !deps.getVrm()) return false;
+      return play(item);
     },
     stop: () => player.stop()
   };

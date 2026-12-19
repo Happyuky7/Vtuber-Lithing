@@ -1,0 +1,11 @@
+/* OBS WebSocket module: shares the Stream Integrations look (extensions/modules.css, theme.css). */
+.obs-hotkeys { display: grid; gap: 6px; margin-bottom: 7px; }
+.obs-hotkey-row { display: grid; grid-template-columns: 66px minmax(0, 1fr) auto auto; align-items: center; gap: 6px; }
+.obs-hotkey-row .hotkey { overflow: hidden; color: #9eabc0; text-overflow: ellipsis; white-space: nowrap; }
+.obs-hotkey-row .hotkey.listening { border-color: #d9b55f; color: #ffe59b; }
+/* Port and password side by side under the host. */
+.obs-connection-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; }
+.obs-connection-grid > label { min-width: 0; }
+.obs-connection-grid input { width: 100%; min-width: 0; }
+.obs-websocket-panel > .integration-rule-grid { margin-bottom: 7px; }
+.obs-websocket-panel [data-obs-program] { color: var(--accent-text); overflow-wrap: anywhere; }

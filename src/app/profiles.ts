@@ -1,6 +1,7 @@
 import { defaultSettings, usesLegacyLighting, type AppSettings } from './settings';
 import type { AvatarSourceKind } from './avatar-source';
 import { invoke } from '@tauri-apps/api/core';
+import { legacyObsAvatarSettings, OBS_STORAGE_KEY } from '../extensions/obs-websocket/avatar-settings';
 
 export interface AvatarProfile {
   id: string;
@@ -14,14 +15,17 @@ export interface AvatarProfile {
 
 const storageKey = 'vtuber-lite-avatar-profiles';
 const profileVersionKey = 'vtuber-lite-avatar-profiles-version';
-const profileVersion = 15;
+const profileVersion = 16;
 
 export function loadProfiles(): AvatarProfile[] {
   try {
     let profiles = JSON.parse(localStorage.getItem(storageKey) ?? '[]') as AvatarProfile[];
     const storedVersion = Number(localStorage.getItem(profileVersionKey) ?? 0);
     if (storedVersion < profileVersion) {
+      // Version 16 made the OBS scene setup per avatar: every profile saved before adopts the app-wide one.
+      const legacyObs = storedVersion < 16 ? legacyObsAvatarSettings(localStorage.getItem(OBS_STORAGE_KEY)) : undefined;
       profiles = profiles.map((profile) => ({ ...profile, settings: {
+        ...(legacyObs && profile.settings.obsScenes === undefined ? { obsScenes: structuredClone(legacyObs) } : {}),
         ...profile.settings,
         renderFpsLimit: storedVersion < 7 && profile.settings.performancePreset === 'balanced' ? 30 : profile.settings.renderFpsLimit,
         headSensitivity: storedVersion < 8 ? Math.max(profile.settings.headSensitivity ?? 1.2, 1.2) : profile.settings.headSensitivity,

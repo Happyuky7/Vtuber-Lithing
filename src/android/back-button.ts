@@ -60,6 +60,13 @@ function topCloser(root: HTMLElement, hooks: BackButtonHooks): Closer | undefine
   const modal = modalCloser();
   if (modal) return modal;
 
+  // The first-run assistant: one step back, or closed from its first step.
+  const assistant = document.querySelector('.fra-modal');
+  if (shown(assistant)) {
+    const previous = assistant.querySelector<HTMLButtonElement>('[data-fra-previous]');
+    return click(previous && !previous.disabled ? previous : assistant.querySelector('[data-fra-close]'));
+  }
+
   const popover = [...document.querySelectorAll('.gesture-popover')].find(shown);
   if (popover) return () => escapeOn(popover);
 

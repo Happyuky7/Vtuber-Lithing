@@ -33,7 +33,9 @@ const desktopOnlyControlIds = [
   // A phone always detects on the main thread (main.ts detectionThread), with hands alongside.
   'detection-thread',
   'detection-worker-fallback',
-  'hand-tracking-worker'
+  'hand-tracking-worker',
+  // Holding X/Y/Z needs a keyboard and a mouse drag.
+  'experimental-axis-lock'
 ];
 
 /**
@@ -81,10 +83,8 @@ function lockDesktopOnly(root: ParentNode): void {
   // than leave an empty one. mobile-settings.ts has already grouped it by then.
   lock(root.querySelector('#settings-modal .hotkey-capture')?.closest('.m-group'));
 
-  // Tracking → Experimental is left with only its warning once the hand worker
-  // is gone (the native engine is never offered on a phone).
-  const experimental = root.querySelector('#hand-tracking-worker')?.closest('details');
-  if (experimental && !experimental.querySelector('#tracking-engine')) lock(experimental);
+  // Tracking → Experimental stays for the switches a phone can use (invert head turn, camera assistant);
+  // the hand worker, the axis lock and the native engine are hidden above or never offered.
 
   // The virtual camera tab has no entry in the bottom nav, so it stays hidden.
   root.querySelector<HTMLElement>('#virtual-camera-tab')?.setAttribute('hidden', '');

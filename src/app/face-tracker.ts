@@ -295,6 +295,7 @@ export class FaceTracker {
   private video: FrameCallbackVideo = document.createElement('video');
   private frame = 0;
   private faceTrackingFps = 30;
+  private captureOverride?: { width: number; height: number; fps: number };
   private lastFaceTimestamp = -Infinity;
   /** When the next face / hand detection is due (performance.now() time). */
   private nextFaceDue = 0;
@@ -476,9 +477,10 @@ export class FaceTracker {
   async start(cameraId: string, external?: MediaStream): Promise<void> {
     this.stop();
     this.ownsStream = !external;
-    const size = CAPTURE_SIZE[this.handQuality];
+    const size = this.captureOverride ?? CAPTURE_SIZE[this.handQuality];
+    const frameRate = this.captureOverride?.fps ?? 60;
     const deviceId = cameraId ? { exact: cameraId } : undefined;
-    const mode = external ? undefined : this.cameraMode;
+    const mode = external || this.captureOverride ? undefined : this.cameraMode;
     this.openedWithMode = false;
     this.debug.cameraMode = mode ?? null;
     this.debug.cameraModeWarning = undefined;
@@ -493,7 +495,7 @@ export class FaceTracker {
       }
     }
     if (!this.openedWithMode) this.stream = external ?? await navigator.mediaDevices.getUserMedia({
-      video: { deviceId, width: { ideal: size.width }, height: { ideal: size.height }, frameRate: { ideal: 60 } },
+      video: { deviceId, width: { ideal: size.width }, height: { ideal: size.height }, frameRate: { ideal: frameRate } },
       audio: false
     });
     if (!this.stream) throw new Error('No camera stream');
@@ -557,6 +559,11 @@ export class FaceTracker {
     if (this.stream) this.calibrate();
   }
   setFaceTrackingFps(fps: number): void { this.faceTrackingFps = Math.max(5, Math.min(240, fps)); }
+  /**
+   * A smaller camera request than the hand quality's (ideal values, so any camera still opens),
+   * for the PNGTuber's Follow the head; undefined goes back to the usual size. Applies the next time the camera opens.
+   */
+  setCaptureOverride(capture: { width: number; height: number; fps: number } | undefined): void { this.captureOverride = capture; }
   setTrackingStability(stability: number): void { this.trackingStability = clamp(stability, 0, 1); }
   setDelegate(delegate: 'GPU' | 'CPU'): void {
     if (this.delegate === delegate) return;

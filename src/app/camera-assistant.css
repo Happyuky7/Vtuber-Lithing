@@ -1,0 +1,11 @@
+/* Camera assistant hint (camera-assistant-view.ts): inside the HUD, so it hides with it (stream mode, hidden UI, previews). */
+.camera-assistant { display: grid; gap: 5px; width: min(300px, calc(100vw - 28px)); padding: 8px 10px; border: 1px solid rgba(225, 199, 124, .45); border-radius: 8px; background: rgba(18, 22, 31, .92); color: #dfe5ef; font-size: calc(11.5px * var(--text-scale, 1)); line-height: 1.4; text-align: left; box-shadow: 0 6px 20px rgba(0, 0, 0, .3); }
+.camera-assistant[hidden] { display: none; }
+.camera-assistant-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 6px; }
+.camera-assistant-head strong { color: #f3d98f; font-weight: 600; }
+.camera-assistant .camera-assistant-close { min-width: 0; padding: 0 6px; border: 0; background: transparent; color: #aab5c7; font-size: calc(14px * var(--text-scale, 1)); line-height: 1.2; cursor: pointer; }
+.camera-assistant .camera-assistant-close:hover { color: #fff; }
+.camera-assistant ul { margin: 0; padding-left: 16px; }
+.camera-assistant li + li { margin-top: 2px; }
+.camera-assistant .camera-assistant-action { justify-self: start; width: auto; padding: 4px 9px; font-size: calc(11px * var(--text-scale, 1)); }
+body:is(.stream-mode, .ui-hidden, .preview-mode, .scene-mode) .camera-assistant { display: none !important; }

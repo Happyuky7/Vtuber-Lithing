@@ -1,0 +1,113 @@
+{
+  "appVersion": "1.0.0-early-tag",
+  "source": "git tag v1.0.0 (99fd7d9): defaultSettings of src/app/settings.ts plus user changes",
+  "settingsVersion": 26,
+  "settings": {
+    "cameraId": "cam-123",
+    "microphoneId": "mic-456",
+    "microphoneMouthEnabled": false,
+    "microphoneSensitivity": 1.4,
+    "lowLightMode": true,
+    "highLightMode": false,
+    "handTracking": false,
+    "handTrackingFps": 20,
+    "handArmSensitivity": 1,
+    "handMovementRange": 1.35,
+    "handDepthSensitivity": 1,
+    "armRestAngle": 68,
+    "mirrorHandTracking": true,
+    "mirrorFaceTracking": true,
+    "glassesTrackingMode": true,
+    "mouthOnlyMode": false,
+    "idleAnimation": false,
+    "performancePreset": "balanced",
+    "adaptivePerformance": true,
+    "trackingDelegate": "GPU",
+    "locale": "es",
+    "renderFpsLimit": 60,
+    "trackingFrameSkip": 2,
+    "faceTrackingFps": 30,
+    "trackingStability": 0.5,
+    "mouthSensitivity": 1,
+    "mouthThreshold": 0.12,
+    "mouthMax": 0.62,
+    "mouthSmoothing": 0.18,
+    "headSensitivity": 1.65,
+    "bodyMovementRange": 1.35,
+    "eyeSensitivity": 0.9,
+    "expressionTracking": {
+      "mouth": true,
+      "blink": true,
+      "happy": false,
+      "angry": false,
+      "surprised": false
+    },
+    "expressionHotkeys": {
+      "happy": "H",
+      "angry": "J"
+    },
+    "activeExpressions": [
+      "happy"
+    ],
+    "avatarTransform": {
+      "positionX": 0.1,
+      "positionY": -0.2,
+      "positionZ": 0,
+      "scale": 1.1,
+      "rotationX": 0.05,
+      "rotationY": 0.3,
+      "rotationZ": -0.1
+    },
+    "cameraFraming": {
+      "height": 1.4,
+      "distance": 2.2,
+      "fov": 28
+    },
+    "lighting": {
+      "ambient": 0.7,
+      "key": 1.1,
+      "fill": 0.4,
+      "rim": 0.2,
+      "toonSoftness": 0.6,
+      "darkClothesLift": 0.25
+    },
+    "backgroundMode": "chroma",
+    "chromaColor": "#0000ff",
+    "virtualCameraUseStreamBackground": true,
+    "virtualCameraBackgroundColor": "#505050",
+    "virtualCameraBackgroundImage": "",
+    "virtualCameraResolution": "1280x720",
+    "virtualCameraFps": 30,
+    "virtualCameraMirror": true,
+    "alwaysOnTop": false,
+    "springBones": true,
+    "quality": "medium",
+    "accessories": [
+      {
+        "id": "acc-1",
+        "name": "Hat",
+        "kind": "external",
+        "anchor": "head",
+        "path": "C:/Models/hat.glb",
+        "transform": {
+          "position": [
+            0,
+            0.1,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "visible": true
+      }
+    ]
+  }
+}

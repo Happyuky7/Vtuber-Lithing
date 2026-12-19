@@ -11,6 +11,11 @@ export class AudioMouthTracker {
   private peak = 0.08;
   private speakingHold = 0;
   private lastSignal = 0;
+  private source?: MediaStreamAudioSourceNode;
+  // Vowel mouths (PNGTuber, experimental): a finer spectrum on a second analyser, only while wanted.
+  private spectrumWanted = false;
+  private spectrumAnalyser?: AnalyserNode;
+  private spectrumData = new Float32Array(0);
 
   /** Device the running stream actually opened, or '' when stopped. */
   deviceId = '';
@@ -46,7 +51,9 @@ export class AudioMouthTracker {
     this.analyser.smoothingTimeConstant = 0.28;
     this.samples = new Uint8Array(this.analyser.fftSize);
     this.frequencies = new Uint8Array(this.analyser.frequencyBinCount);
-    this.context.createMediaStreamSource(this.stream).connect(this.analyser);
+    this.source = this.context.createMediaStreamSource(this.stream);
+    this.source.connect(this.analyser);
+    if (this.spectrumWanted) this.connectSpectrum();
     return fellBack;
   }
 
@@ -66,6 +73,41 @@ export class AudioMouthTracker {
         autoGainControl: false
       }
     });
+  }
+
+  /**
+   * Asks for (or lets go of) the finer spectrum the PNGTuber's vowel mouths read. Kept across
+   * restarts of the microphone; costs nothing while nobody wants it.
+   */
+  setSpectrumWanted(wanted: boolean): void {
+    this.spectrumWanted = wanted;
+    if (wanted) this.connectSpectrum();
+    else this.disconnectSpectrum();
+  }
+
+  /**
+   * The latest magnitude spectrum in dB (2048-point FFT: about 23 Hz per bin at 48 kHz), or
+   * undefined while the microphone is off or nobody asked for it. The array is reused.
+   */
+  readSpectrum(): { db: Float32Array; hzPerBin: number } | undefined {
+    if (!this.spectrumAnalyser || !this.context) return undefined;
+    this.spectrumAnalyser.getFloatFrequencyData(this.spectrumData);
+    return { db: this.spectrumData, hzPerBin: this.context.sampleRate / this.spectrumAnalyser.fftSize };
+  }
+
+  private connectSpectrum(): void {
+    if (this.spectrumAnalyser || !this.context || !this.source) return;
+    this.spectrumAnalyser = this.context.createAnalyser();
+    this.spectrumAnalyser.fftSize = 2048;
+    this.spectrumAnalyser.smoothingTimeConstant = 0.35;
+    this.spectrumData = new Float32Array(this.spectrumAnalyser.frequencyBinCount);
+    this.source.connect(this.spectrumAnalyser);
+  }
+
+  private disconnectSpectrum(): void {
+    if (!this.spectrumAnalyser) return;
+    try { this.source?.disconnect(this.spectrumAnalyser); } catch { /* already disconnected */ }
+    this.spectrumAnalyser = undefined;
   }
 
   get running(): boolean {
@@ -128,6 +170,9 @@ export class AudioMouthTracker {
   stop(): void {
     this.stream?.getTracks().forEach((track) => track.stop());
     void this.context?.close();
+    // The wish for a spectrum stays: the next start() connects it again.
+    this.spectrumAnalyser = undefined;
+    this.source = undefined;
     this.stream = undefined;
     this.context = undefined;
     this.analyser = undefined;

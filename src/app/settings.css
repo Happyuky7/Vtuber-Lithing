@@ -251,7 +251,8 @@
 :root:not([data-platform="mobile"]) .settings-card > .hotkey-capture.listening kbd { border-color: #d9b55f; color: #ffe59b; }
 
 /* A lone action in a card reads as a navigation row. */
-:root:not([data-platform="mobile"]) .settings-card > button.secondary:only-child {
+:root:not([data-platform="mobile"]) .settings-card > button.secondary:only-child,
+:root:not([data-platform="mobile"]) .settings-columns .settings-card.settings-nav-card > button.secondary {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -267,8 +268,10 @@
   font-weight: 500;
   text-align: left;
 }
-:root:not([data-platform="mobile"]) .settings-card > button.secondary:only-child::after { content: '›'; color: var(--set-muted); font-size: calc(20px * var(--text-scale, 1)); line-height: 1; }
-:root:not([data-platform="mobile"]) .settings-card > button.secondary:only-child:hover { background: var(--set-card-hover); }
+:root:not([data-platform="mobile"]) .settings-card > button.secondary:only-child::after, :root:not([data-platform="mobile"]) .settings-columns .settings-card.settings-nav-card > button.secondary::after { content: '›'; color: var(--set-muted); font-size: calc(20px * var(--text-scale, 1)); line-height: 1; }
+:root:not([data-platform="mobile"]) .settings-card > button.secondary:only-child:hover, :root:not([data-platform="mobile"]) .settings-columns .settings-card.settings-nav-card > button.secondary:hover { background: var(--set-card-hover); }
+/* Several actions in one card (Settings → General: tutorial, first-run assistant): one row each. */
+:root:not([data-platform="mobile"]) .settings-columns .settings-card.settings-nav-card > button.secondary + button.secondary { border-top: 1px solid var(--set-line); }
 
 /* Updates: version badge on the left, action on the right. */
 :root:not([data-platform="mobile"]) .settings-card > .update-row {
@@ -566,3 +569,10 @@
 :root:not([data-platform="mobile"]) .vs-select { overflow: hidden; padding-right: 30px; }
 .vs-select-label { flex: 1 1 auto; min-width: 0; max-width: 100%; }
 .vs-select-label:is(:has(.flag), :has(.swatch)) { overflow: hidden; }
+
+/* Plugins with a manifest format 1 icon and website. */
+.extension-item .extension-with-icon { display: flex; gap: 9px; align-items: center; min-width: 0; }
+.extension-item .extension-with-icon > div { min-width: 0; }
+.extension-item .extension-icon { flex: none; width: 30px; height: 30px; border-radius: 6px; object-fit: contain; }
+.extension-item .extension-homepage { margin-top: 3px; padding: 0; border: 0; background: none; color: #6fd3e8; cursor: pointer; }
+.extension-item .extension-homepage:hover { text-decoration: underline; }

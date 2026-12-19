@@ -1,7 +1,8 @@
 import './style.css';
 import './app/settings.css';
 import './app/theme.css';
-import { invoke } from '@tauri-apps/api/core';
+import './extensions/modules.css';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { ExpressionStudio, type ExpressionStudioChange } from './app/expression-studio';
@@ -26,12 +27,15 @@ import { deleteProfile, findProfile, loadProfiles, profileNameFromPath, saveProf
 import { loadApplicationSettings, saveApplicationSettings, type ApplicationSettings } from './app/app-settings';
 import { VTubeStudioLink } from './app/vtube-studio';
 import { VrchatOscLink } from './app/vrchat-osc';
+import type { VrchatExpressionBinding } from './app/vrchat-expressions';
 import { initVTubeStudioMode, isVTubeStudioPath, VTUBE_STUDIO_PATH_PREFIX, type VTubeStudioMode } from './app/vtube-studio-mode';
 import { askConfirm, askText, showMessage } from './app/notice';
 import { configureCameraPrivacy, revokeCameraImage } from './app/camera-privacy';
 import { runGazeWizard } from './app/gaze-wizard';
+import { runHandWizard } from './app/hand-wizard';
+import { HandCalibrator, stampHandCalibrationMirror } from './app/hand-calibration';
 import { AutoGaze } from './app/gaze';
-import { deleteExtension, loadExtensions, parseExtensionManifest, saveExtension, sdkIncompatibility, type ExtensionManifest } from './app/extensions';
+import { deleteExtension, describeManifestError, loadExtensions, parseExtensionManifest, saveExtension, sdkIncompatibility, verifyInstalledFiles, type ExtensionManifest } from './app/extensions';
 import { emitHostEvent, setAppState } from './app/host-state';
 import type { HandGesture } from './app/hand-pose';
 import { SDK_VERSION } from './sdk/version';
@@ -53,6 +57,17 @@ import { fileUrl, fileUrlSync, isUserFilePath, pickUserFile, runFileAccessMigrat
 import { mountFileLibrary, type FileLibraryView } from './app/file-library-ui';
 import { carriedCalibration, mountCalibrationProfiles, touchesCalibration, type CalibrationProfilesView } from './app/calibration-profiles';
 import { createVrmAnimations } from './app/vrm-animations-ui';
+import { CameraAssistantView } from './app/camera-assistant-view';
+import { FirstRunAssistantView } from './app/first-run-assistant-view';
+import { assistantTrackingState } from './app/first-run-assistant';
+import { findLowLightProfile } from './app/camera-assistant';
+import { cameraBusyMessage, cameraUsersCheckResult, classifyCameraError, type CameraUsersReport } from './app/camera-users';
+import { createOutfits } from './app/outfits-ui';
+import { allKeyUses, keyClashMessage, newKeyClashes, provideKeyUses, type KeyUse } from './app/key-registry';
+import { applyOutfit, indexOutfitParts } from './app/outfit-parts';
+import { normalizeOutfits } from './app/outfit-sets';
+import { pngHeadCameraStep } from './app/png-head-camera';
+import { axisForKey, dragTransformPatch, invertTurn, type RotationAxis } from './app/avatar-drag';
 import { deleteConfig as deletePngConfig, initPngTuber, isPngTuberPath, pngTuberPath, type PngTuberAvatar, type PngTuberModule } from './pngtuber';
 
 const root = document.querySelector<HTMLElement>('#app')!;
@@ -74,6 +89,7 @@ const uiEvents: UiEvents = {
   onCameraMode: (id, mode) => void changeCameraMode(id, mode),
   onMicrophone: (id, enabled) => void startMicrophone(id, enabled),
   onRequestPermissions: () => void requestMediaPermissions(),
+  onCheckCameraUsers: () => void checkCameraUsers(),
   onHandTracking: (enabled) => void toggleHandTracking(enabled),
   onOpenProfile: (id) => openProfile(id),
   onPreviewProfile: (id) => void previewProfile(id),
@@ -99,6 +115,7 @@ const uiEvents: UiEvents = {
   onCalibrate: () => calibrateTracking(),
   onCalibrateEyes: () => calibrateEyes(),
   onCalibrateGaze: () => void calibrateGaze(),
+  onCalibrateHands: () => void calibrateHands(),
   onSettings: (patch) => updateSettings(patch),
   onResetAvatar: () => resetAvatar(),
   // Normals are repaired while loading, so a new mode needs the avatar loaded again.
@@ -114,24 +131,154 @@ const uiEvents: UiEvents = {
   onChangeStorage: (kind, reset) => void changeStorageLocation(kind, reset),
   onPhoneCamera: (action) => void phoneCameraAction(action),
   onDebugPanel: (visible) => void setDebugPanel(visible),
-  onHardwareSurveyPreview: () => void showHardwareSurveyPreview(t)
+  onHardwareSurveyPreview: () => void showHardwareSurveyPreview(t),
+  onOpenFirstRunAssistant: () => firstRunAssistant.show({ manual: true })
 };
 installRangeFill();
 watchIconButtons();
 let ui: Ui = createUi(root, settings, applicationSettings, uiEvents);
+// The app's own keys and the 3D expression keys, for the shared key check (key-registry.ts).
+provideKeyUses('app', () => {
+  const app: Array<[KeyUse['id'], string, TranslationKey]> = [
+    ['resetHotkey', applicationSettings.resetHotkey, 'resetAvatar'], ['centerHotkey', applicationSettings.centerHotkey, 'centerFace'],
+    ['calibrateHotkey', applicationSettings.calibrateHotkey, 'calibrateShort'], ['streamHotkey', applicationSettings.streamHotkey, 'streamMode'],
+    ['toggleUiHotkey', applicationSettings.toggleUiHotkey, 'toggleInterface'], ['calibrationProfileHotkey', applicationSettings.calibrationProfileHotkey, 'calibrationProfileNext']
+  ];
+  return [
+    ...app.map(([field, key, name]) => ({ id: `app:${field}`, key, name: t(name) })),
+    ...Object.entries(settings.expressionHotkeys).map(([name, key]) => ({ id: `expression:${name}`, key, name: `${t('expressionsTab')}: ${name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]/g, ' ')}` }))
+  ];
+});
+/** Keys saved before the shared check (or in imported settings) may clash: both keep firing, the user is told once. */
+function warnKeyClashes(): void {
+  const clash = newKeyClashes()[0];
+  if (clash) ui.setStatus(keyClashMessage(t, clash), true);
+}
+/** Every in-window key in use, for checks that only need the keys (extension global hotkeys). */
+const inWindowKeys = (): string[] => allKeyUses().map((use) => use.key);
 const vrmAnimations = createVrmAnimations({
   t: () => t,
   getVrm: () => loader.vrm,
   getEntries: () => settings.vrmAnimations,
-  setEntries: (entries) => updateSettings({ vrmAnimations: entries }),
-  reservedKeys: () => [applicationSettings.resetHotkey, applicationSettings.centerHotkey, applicationSettings.calibrateHotkey, applicationSettings.streamHotkey, applicationSettings.toggleUiHotkey, ...Object.values(settings.expressionHotkeys)].filter(Boolean),
+  setEntries: (entries) => { updateSettings({ vrmAnimations: entries }); streamIntegrations?.refreshAnimations(); },
   canPlay: () => appView === 'editor' && !pngTuber?.active && !vtsMode?.active,
   status: (text, error) => ui.setStatus(text, error),
   onImportProgress: (percent, name) => importProgress(percent, name)
 });
 vrmAnimations.mount(root.querySelector<HTMLElement>('#vrm-animations'));
+/** Avatar → Outfits (experimental): parts of the VRM shown or hidden per outfit, saved with the avatar. */
+const outfits = createOutfits({
+  t: () => t,
+  getVrm: () => loader.vrm,
+  get: () => settings.outfits,
+  set: (next) => { updateSettings({ outfits: next }); announceOutfit(); },
+  canSwitch: vrmOnStage,
+  status: (text, error) => ui.setStatus(text, error)
+});
+outfits.mount(root.querySelector<HTMLElement>('#outfit-sets'));
+/** A 3D avatar is on stage in the editor (not a PNGTuber, VTube Studio or the home screen). */
+function vrmOnStage(): boolean {
+  return appView === 'editor' && Boolean(loader.vrm) && !pngTuber?.active && !vtsMode?.active;
+}
+/** Outfits as extensions (SDK 1.2.0) and Stream Integrations rules see them. */
+const outfitAccess = {
+  list: () => settings.outfits.sets.map((set) => ({ id: set.id, name: set.name })),
+  current: () => settings.outfits.active,
+  wear: (id: string) => outfits.wear(id)
+};
+let announcedOutfit: { id: string; name: string } | null = null;
+let outfitListSignature = '';
+/** Tells extensions the worn outfit changed (`outfit-change`) and redraws the stream rules' outfit lists when the outfits changed. */
+function announceOutfit(): void {
+  const signature = JSON.stringify(settings.outfits.sets.map((set) => [set.id, set.name]));
+  if (signature !== outfitListSignature) { outfitListSignature = signature; streamIntegrations?.refreshOutfits(); }
+  const worn = settings.outfits.sets.find((set) => set.id === settings.outfits.active);
+  const outfit = worn ? { id: worn.id, name: worn.name } : null;
+  if (outfit?.id === announcedOutfit?.id) return;
+  const previous = announcedOutfit;
+  announcedOutfit = outfit;
+  streamIntegrations?.outfitChanged();
+  extensionRuntime.emit('outfit-change', { outfit, previous });
+}
 let fileLibrary: FileLibraryView | undefined = mountLibrary();
 let calibrationProfiles: CalibrationProfilesView | undefined = mountCalibrationPanel();
+/** Tracking → Experimental → Camera assistant: a hint in the HUD about light, distance and camera rate. */
+const cameraAssistant = new CameraAssistantView({
+  t: () => t,
+  // Follow the head's light session runs a small, slow camera on purpose: nothing to judge there.
+  enabled: () => settings.cameraAssistant && trackingActive && appView === 'editor' && !streamMode && !pngHeadCamera && !settings.mouthOnlyMode,
+  debug: () => tracker.getDebugInfo(),
+  context: (engine) => ({
+    engine,
+    lowLightMode: settings.lowLightMode,
+    keepCameraFrameRate: settings.keepCameraFrameRate,
+    glasses: settings.glassesTrackingMode,
+    eyeCalibrated: Boolean(settings.eyeCalibration),
+    lowLightProfile: settings.lowLightMode ? undefined : findLowLightProfile(applicationSettings.calibrationProfiles.map((profile) => ({ id: profile.id, name: profile.name, lowLightMode: profile.data.lowLightMode })), applicationSettings.activeCalibrationProfile)
+  }),
+  apply: (action) => {
+    if (action.kind === 'profile') { calibrationProfiles?.use(action.id); return; }
+    updateSettings(action.kind === 'lowLightMode' ? { lowLightMode: true, highLightMode: false } : { keepCameraFrameRate: true });
+    ui.syncCalibrationControls(settings);
+  }
+});
+/** The first-run assistant (experimental): see first-run-assistant-view.ts and startFirstRunAssistant(). */
+const firstRunAssistant = new FirstRunAssistantView({
+  t: () => t,
+  platform: isMobileDevice() ? 'android' : /Windows/i.test(navigator.userAgent) ? 'windows' : 'desktop',
+  locale: () => applicationSettings.locale,
+  setLocale: (locale) => changeLocale(locale, false),
+  mouthOnly: () => settings.mouthOnlyMode,
+  currentAvatar: () => {
+    if (appView !== 'editor' || !currentProfile) return undefined;
+    const kind = isPngTuberPath(currentProfile.path) ? 'png' : isVTubeStudioPath(currentProfile.path) ? 'vts' : 'vrm';
+    return { id: currentProfile.id, kind, name: currentProfile.name };
+  },
+  selectKind: (kind) => root.querySelector<HTMLButtonElement>(`[data-avatar-kind="${kind}"]`)?.click(),
+  createAvatar: () => loadModel(),
+  openExternal: (url) => void openExternal(url),
+  needsPermission: () => !mediaAccessGranted,
+  requestPermission: () => void requestMediaPermissions(),
+  cameras: () => deviceOptionsOf('#home-camera'),
+  selectedCamera: () => settings.cameraId,
+  startCamera: (id) => {
+    if (id !== settings.cameraId) updateSettings({ cameraId: id });
+    // The editor's lists show the camera that is tracking.
+    for (const selector of ['#camera', '#home-camera']) { const select = root.querySelector<HTMLSelectElement>(selector); if (select) select.value = id; }
+    void startTracking(id);
+  },
+  // Both engines: the native one sends no landmarks, but its blendshapes say a face is found.
+  trackingState: () => assistantTrackingState(trackingActive && !pngHeadCamera, trackingActive && !pngHeadCamera ? tracker.getDebugInfo() : undefined),
+  cameraProblem: () => cameraProblem,
+  microphones: () => deviceOptionsOf('#home-microphone'),
+  selectedMicrophone: () => settings.microphoneId,
+  useMicrophone: (id) => {
+    for (const selector of ['#microphone', '#home-microphone']) { const select = root.querySelector<HTMLSelectElement>(selector); if (select) select.value = id; }
+    const mouth = root.querySelector<HTMLInputElement>('#microphone-mouth');
+    if (mouth) mouth.checked = true;
+    void startMicrophone(id, true);
+  },
+  micState: () => {
+    const running = audioMouthTracker.running;
+    const signal = audioMouthTracker.signal;
+    const gate = audioMouthTracker.gate;
+    return { running, hearing: running && signal > gate, level: Math.min(1, signal / Math.max(gate * 4, 0.02)) };
+  },
+  calibrate: () => calibrateTracking(),
+  calibrating: () => calibrationTimer !== undefined,
+  background: () => settings.backgroundMode,
+  setBackground: (mode) => {
+    // Through the editor's own list, so it shows the choice and saves it like a pick there.
+    const select = root.querySelector<HTMLSelectElement>('#background-mode');
+    if (!select) { updateSettings({ backgroundMode: mode }); return; }
+    select.value = mode;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  },
+  streamHotkey: () => applicationSettings.streamHotkey,
+  enterStreamMode: () => { if (!streamMode) toggleStreamMode(true); },
+  docsUrl: () => `https://vtuber-lithing.happyuky7.com${applicationSettings.locale === 'en' ? '' : `/${applicationSettings.locale}`}/docs/guide/streaming`,
+  onClose: (dismiss) => { if (dismiss && applicationSettings.firstRunAssistant !== 'done') updateApplicationSettings({ firstRunAssistant: 'done' }); }
+});
 /** Home → Live2D: our face tracking drives a Live2D model in VTube Studio (desktop only; see vtube-studio-mode.ts). */
 const vtubeStudio = isMobileDevice() ? undefined : new VTubeStudioLink({
   onState: (state) => vtsMode?.setState(state),
@@ -141,7 +288,10 @@ const vtubeStudio = isMobileDevice() ? undefined : new VTubeStudioLink({
   }
 });
 /** Stream → VRChat (OSC, Beta): face tracking to VRChat as VRCFaceTracking parameters (desktop only; see vrchat-osc.ts). */
-const vrchatOsc = isMobileDevice() ? undefined : new VrchatOscLink((state, error, avatar) => ui.setVrchatOscStatus(state, error, avatar));
+const vrchatOsc = isMobileDevice() ? undefined : new VrchatOscLink((state, error, avatar) => ui.setVrchatOscStatus(state, error, avatar, settings.vrchatExpressionMappings));
+// Experimental: the worn avatar's own parameters, for mapping expressions to them (vrchat-expressions.ts).
+if (vrchatOsc) vrchatOsc.onParameters = (avatar) => ui.setVrchatAvatarParameters(avatar);
+const NO_VRCHAT_BINDINGS: readonly VrchatExpressionBinding[] = [];
 const avatarRenderer = new AvatarRenderer(document.querySelector<HTMLElement>('#canvas-host')!, applicationSettings.renderPowerPreference);
 const loader = new VrmLoader(avatarRenderer);
 /** The web tracker (MediaPipe in the WebView): the default, and always the phone camera's. */
@@ -162,6 +312,9 @@ const hardwareSurveyReady: Promise<boolean> = isMobileDevice() ? Promise.resolve
 let tracker: TrackingEngine = webTracker;
 /** Set while a native start found no camera matching the chosen one and opened the first. */
 let nativeCameraFellBack = false;
+/** The last camera start failed because another app holds the camera: who, and what to do (the first-run assistant shows it too). */
+let cameraProblem: string | undefined;
+let cameraProblemRequest = 0;
 /** The camera whose modes the Camera mode list shows (the one picked in the camera list), and the latest listing. */
 let modeCameraId: string | undefined;
 let cameraModesRequest = 0;
@@ -172,13 +325,33 @@ const audioMouthTracker = new AudioMouthTracker();
 // is running on the system default and should retry once devices change.
 let microphoneFellBack = false;
 const controller = new AvatarController();
+const vrchatExpressionLevel = (name: string): number => controller.expressionLevel(loader.vrm, name);
 let expressionStudio: ExpressionStudio | undefined = createExpressionStudio();
 let lastMappingMeter = 0;
 const canvas = avatarRenderer.renderer.domElement;
 let tracking: TrackingData = neutralTracking;
 let trackingActive = false;
+/**
+ * The camera was opened by the PNGTuber's Follow the head (experimental) as a light session: face
+ * pose only (no hands, no tongue), a small capture and a low detection rate. A voice-only
+ * PNGTuber never opens it.
+ */
+let pngHeadCamera = false;
+/** Follow the head is on for the rig on screen (what the PNGTuber last asked for). */
+let pngHeadWanted = false;
+/** The light session is being opened (it holds no camera yet, so it must not be dropped as lost). */
+let pngHeadOpening = false;
+/** Something else ended or took over the light session: it comes back once the camera is free (syncPngHeadCamera). */
+let pngHeadResume = false;
+/** While Follow the head is on: checks every few seconds that its camera came back after another path stopped it. */
+let pngHeadWatch: number | undefined;
+/** Follow the head's camera request (ideal values) and detection rate; the sprite's own easing fills the gaps. */
+const PNG_HEAD_CAPTURE = { width: 320, height: 240, fps: 15 };
+const PNG_HEAD_FACE_FPS = 12;
 /** Until when the arms keep easing to rest after hand tracking turns off (see the render loop). */
 let handsReleaseUntil = 0;
+/** Calibrate hands (experimental): fits the tracked wrists to the user's reach before the arms read them. */
+const handCalibrator = new HandCalibrator();
 /** What the expression mapping reads besides the tracking data; reused every frame. */
 const expressionInput: ExpressionInput = { mapping: settings.expressionMapping, blendshapes: {}, microphone: 0 };
 const NO_BLENDSHAPES: Readonly<Record<string, number>> = {};
@@ -250,7 +423,15 @@ let handProps: import('./extensions/props/studio').HandProps | undefined;
 let avatarCollisions: import('./extensions/avatar-collisions').AvatarCollisions | undefined;
 let throwables: import('./extensions/throwables').ThrowablesPlayground | undefined;
 let streamIntegrations: import('./extensions/stream-integrations').StreamIntegrations | undefined;
+let obsWebSocket: import('./extensions/obs-websocket').ObsWebSocketModule | undefined;
 let extensionSdk: import('./extensions/extension-sdk').ExtensionSdkExplorer | undefined;
+/**
+ * The module sync in progress. Syncs run one after another: each awaits the module's code, so two
+ * at once (the startup sync and a language change or a switch flipped meanwhile) would both see a
+ * module missing and both create it, and the copy left behind would stay on screen and keep running
+ * after the module or the whole extension system is turned off.
+ */
+let moduleSync: Promise<void> = Promise.resolve();
 let virtualCamera: import('./extensions/virtual-camera').VirtualCameraOutput | undefined;
 let phoneLink: PhoneLink | undefined;
 let phoneLinkDialog: PhoneLinkDialog | undefined;
@@ -271,7 +452,8 @@ const extensionRuntime = new ExtensionRuntimeHost({
   getLocale: () => applicationSettings.locale,
   t: () => t,
   animations: { names: () => vrmAnimations.names(), play: (name, loop) => vrmAnimations.playByName(name, loop), stop: () => vrmAnimations.stop() },
-  appHotkeys: () => [applicationSettings.resetHotkey, applicationSettings.centerHotkey, applicationSettings.calibrateHotkey, applicationSettings.streamHotkey, applicationSettings.toggleUiHotkey, applicationSettings.calibrationProfileHotkey, ...Object.values(settings.expressionHotkeys)].filter(Boolean),
+  outfits: outfitAccess,
+  appHotkeys: inWindowKeys,
   saveGrants: (id, grants) => {
     const extension = loadExtensions().find((item) => item.id === id);
     if (extension) saveExtension({ ...extension, grants });
@@ -333,6 +515,25 @@ if (currentProfile) {
     if (resume.streamMode) toggleStreamMode(true);
   });
 } else ui.showHome();
+void startFirstRunAssistant();
+
+/**
+ * The first-run assistant opens by itself on a fresh install (app-settings.ts decides that once),
+ * after the welcome tutorial, or again after a reload in the middle of it.
+ */
+async function startFirstRunAssistant(): Promise<void> {
+  const resume = FirstRunAssistantView.pendingResume();
+  if (!resume && applicationSettings.firstRunAssistant !== 'pending') return;
+  await firstRunTutorialClosed();
+  if (firstRunAssistant.open || streamMode) return;
+  firstRunAssistant.show({ manual: false, resume });
+}
+
+/** The entries of one of the home screen's device lists (filled by refreshDevices). */
+function deviceOptionsOf(selector: string): Array<{ value: string; label: string }> {
+  const select = root.querySelector<HTMLSelectElement>(selector);
+  return select ? [...select.options].map((option) => ({ value: option.value, label: option.textContent ?? '' })) : [];
+}
 
 interface ResumeState { profileId?: string; tracking: boolean; cameraId: string; streamMode: boolean }
 
@@ -396,6 +597,8 @@ async function loadModel(pathOverride?: string, profile?: AvatarProfile): Promis
     loader.shadingRepair = settings.shadingRepair;
     await loader.load(await resolveAvatarUrl(path) ?? await fileUrl(path));
     if (loader.vrm) applyCustomExpressions(loader.vrm, settings.customExpressions);
+    outfits.onAvatarLoaded();
+    announceOutfit();
     ui.setPerfectSyncDetection(perfectSync.attach(loader.vrm));
     if (!savedProfile) {
       const centered = loader.getCenteredTransform(settings.cameraFraming.height);
@@ -407,6 +610,7 @@ async function loadModel(pathOverride?: string, profile?: AvatarProfile): Promis
     tracking = neutralTracking;
     controller.reset();
     vrmAnimations.refresh();
+    streamIntegrations?.refreshAnimations();
     tracker.calibrate();
     accessoryStudio?.onAvatarLoaded();
     handProps?.onAvatarLoaded();
@@ -421,6 +625,8 @@ async function loadModel(pathOverride?: string, profile?: AvatarProfile): Promis
     appView = 'editor';
     if (settings.microphoneMouthEnabled) void startMicrophone(settings.microphoneId, true);
     ui.setStatus(t('avatarLoaded'));
+    warnKeyClashes();
+    obsWebSocket?.avatarChanged();
     if (applicationSettings.profilePreviewsEnabled) {
       const preview = await captureProfileThumbnail();
       if (currentProfile) {
@@ -442,15 +648,25 @@ async function startTracking(cameraId: string): Promise<void> {
 }
 
 /** Starts face tracking from a local camera, or from the phone's stream when one is given. */
-async function openTracking(cameraId: string, stream?: MediaStream): Promise<void> {
+async function openTracking(cameraId: string, stream?: MediaStream, light = false): Promise<void> {
+  // A full start takes the camera over from Follow the head's light session (and its 12 detections a second).
+  if (!light) {
+    const tookOverLight = pngHeadCamera;
+    pngHeadCamera = false;
+    cameraProblem = undefined;
+    cameraProblemRequest++;
+    if (tookOverLight) applyPerformanceLevel();
+  }
+  // The light session runs on the web tracker, whose camera request and rates it sets here.
+  webTracker.setCaptureOverride(light ? PNG_HEAD_CAPTURE : undefined);
   try {
     ui.setStatus(t('initCamera'));
-    await useEngine(await engineFor(stream));
+    await useEngine(light ? webTracker : await engineFor(stream));
     // Shown instead of "ready" when the native engine could not do what was asked.
     let notice: string | undefined;
     nativeCameraFellBack = false;
     // Tracking → Camera mode of this camera (Auto for the phone's stream).
-    const cameraMode = stream ? null : await storedCameraMode(cameraId);
+    const cameraMode = stream || light ? null : await storedCameraMode(cameraId);
     try {
       await tracker.initialize();
       tracker.setCameraMode(cameraMode);
@@ -469,10 +685,18 @@ async function openTracking(cameraId: string, stream?: MediaStream): Promise<voi
     const modeWarning = tracker.getDebugInfo().cameraModeWarning;
     if (modeWarning && !notice) notice = `${t('cameraModeFallback')}: ${modeWarning}`;
     tracker.setLowLightMode(settings.lowLightMode);
-    await tracker.setHandTracking(settings.handTracking);
+    await tracker.setHandTracking(settings.handTracking && !light);
+    if (light) {
+      // Turned off while the camera was opening.
+      if (!pngHeadCamera) { tracker.stop(); webTracker.setCaptureOverride(undefined); return; }
+      tracker.setTongueTracking(false);
+      applyPerformanceLevel();
+    }
     trackingActive = true;
     // The native engine opens the camera itself; that grants the page nothing.
     if (!stream && tracker === webTracker) noteMediaAccess(true);
+    // The light session leaves the chosen camera and the device list as they are.
+    if (light) { ui.setStatus(t('pngHeadFollowActive')); return; }
     updateSettings({ cameraId });
     await refreshDevices();
     // Opening the camera can be what finally exposes the real device list;
@@ -482,8 +706,109 @@ async function openTracking(cameraId: string, stream?: MediaStream): Promise<voi
     ui.setStatus(t(tracker === nativeTracker ? 'nativeTrackingReady' : 'trackingReady'));
     window.setTimeout(() => ui.setStatus(t('trackingActiveStatus')), 1800);
   } catch (error) {
+    // Follow the head without a camera: the sprite simply stays still.
+    if (light && pngHeadCamera) { pngHeadCamera = false; webTracker.setCaptureOverride(undefined); applyPerformanceLevel(); }
     ui.setStatus(`${t('trackingError')}: ${message(error)}`, true);
+    if (!light && !stream) void explainCameraFailure(error);
   }
+}
+
+/**
+ * A camera another app holds: names that app and says how to free it (camera_users reads what
+ * the system records, on this computer only). Other failures keep their own message.
+ */
+async function explainCameraFailure(error: unknown): Promise<void> {
+  const kind = classifyCameraError(error);
+  if (kind === 'other') return;
+  const request = ++cameraProblemRequest;
+  let report: CameraUsersReport | undefined;
+  try { report = await invoke<CameraUsersReport>('camera_users'); } catch { report = undefined; }
+  // Another start began meanwhile.
+  if (request !== cameraProblemRequest || trackingActive) return;
+  const text = cameraBusyMessage(kind, report, t);
+  if (!text) return;
+  cameraProblem = text;
+  ui.setStatus(`${t('trackingError')}: ${text}`, true);
+}
+
+/** Tracking → Experimental → Who is using my camera? */
+async function checkCameraUsers(): Promise<void> {
+  ui.setCameraUsersResult(t('cameraUsersChecking'));
+  let report: CameraUsersReport | undefined;
+  try { report = await invoke<CameraUsersReport>('camera_users'); } catch { report = undefined; }
+  ui.setCameraUsersResult(cameraUsersCheckResult(report, trackingActive, t));
+}
+
+/**
+ * Follow the head (PNGTuber, experimental): opens the light camera session when a rig on screen
+ * wants it and closes it when not. A camera the user already started is used as it is.
+ */
+async function setPngHeadTracking(wanted: boolean): Promise<void> {
+  const wasWanted = pngHeadWanted;
+  pngHeadWanted = wanted;
+  if (wanted) pngHeadWatch ??= window.setInterval(syncPngHeadCamera, 2000);
+  else { window.clearInterval(pngHeadWatch); pngHeadWatch = undefined; pngHeadResume = false; }
+  if (wanted) {
+    // Turned off and on again while the camera is still opening: that open goes on instead of closing.
+    if (pngHeadOpening) { if (!wasWanted) pngHeadCamera = true; return; }
+    if (trackingActive || pngHeadCamera) return;
+    // Mouth only asks for no camera: the watch opens it once Mouth only is turned off.
+    if (settings.mouthOnlyMode) { pngHeadResume = true; return; }
+    pngHeadCamera = true;
+    pngHeadOpening = true;
+    try {
+      // The phone camera needs pairing; the light session takes a local camera (the default one then).
+      await openTracking(settings.cameraId === PHONE_LINK_CAMERA ? '' : settings.cameraId, undefined, true);
+    } finally { pngHeadOpening = false; }
+    return;
+  }
+  if (!pngHeadCamera) return;
+  pngHeadCamera = false;
+  if (trackingActive) tracker.stop();
+  trackingActive = false;
+  tracking = { ...neutralTracking };
+  webTracker.setCaptureOverride(undefined);
+  applyPerformanceLevel();
+}
+
+/**
+ * PNGTuber → Follow the head → Camera: the app's one camera choice (the home screen's and the
+ * 3D tracking's lists show it too). A light session that is running reopens on the new camera.
+ */
+async function changePngHeadCamera(cameraId: string): Promise<void> {
+  updateSettings({ cameraId });
+  for (const selector of ['#camera', '#home-camera']) { const select = root.querySelector<HTMLSelectElement>(selector); if (select) select.value = cameraId; }
+  void refreshCameraModes(cameraId);
+  if (!pngHeadCamera || pngHeadOpening || !trackingActive) return;
+  tracker.stop();
+  trackingActive = false;
+  pngHeadCamera = false;
+  webTracker.setCaptureOverride(undefined);
+  await setPngHeadTracking(true);
+}
+
+/** Nothing else wants the camera: the editor shows the rig, no phone stream is (to be) tracked, no PC-camera page on Android. */
+function pngHeadCameraFree(): boolean {
+  // Android's "Use as PC camera" page holds the camera from the moment it opens (m-phone-cam-open), not only while linked.
+  const pcCameraPage = isMobileDevice() && (isPhoneCameraActive() || document.body.classList.contains('m-phone-cam-open'));
+  return appView === 'editor' && Boolean(pngTuber?.active) && !settings.mouthOnlyMode && !(phoneTrackingWanted && phoneLink?.stream) && !pcCameraPage;
+}
+
+/**
+ * Keeps Follow the head's light session in step with paths that stop or take the camera
+ * (phone link, Android's PC camera, a full start, a stream that ended…): forgets a session
+ * whose camera was stopped and reopens it when the camera is free and the option still on.
+ */
+function syncPngHeadCamera(): void {
+  const step = pngHeadCameraStep({ wanted: pngHeadWanted, opening: pngHeadOpening, lightSession: pngHeadCamera, trackingActive, cameraFree: pngHeadCameraFree(), resume: pngHeadResume });
+  pngHeadResume = step.resume;
+  if (step.dropSession) {
+    pngHeadCamera = false;
+    tracking = { ...neutralTracking };
+    webTracker.setCaptureOverride(undefined);
+    applyPerformanceLevel();
+  }
+  if (step.open) void setPngHeadTracking(true);
 }
 
 /**
@@ -508,6 +833,7 @@ function ensureNativeTracker(): NativeTracker {
       if (tracker !== nativeTracker) return;
       trackingActive = false;
       ui.setStatus(`${t('nativeTrackingStopped')}: ${reason}`, true);
+      syncPngHeadCamera();
     };
     nativeTracker.setKeepFrameRate(settings.keepCameraFrameRate);
   }
@@ -641,6 +967,7 @@ async function startPhoneServer(): Promise<PhoneLinkInfo | undefined> {
       tracker.stop();
       trackingActive = false;
       ui.setStatus(t('phoneLinkDisconnected'), true);
+      syncPngHeadCamera();
     },
     onError: (error) => ui.setStatus(`${t('phoneLinkError')}: ${message(error)}`, true)
   });
@@ -723,6 +1050,8 @@ async function stopPhoneLink(): Promise<void> {
   phoneLink = undefined;
   try { await link?.stop(); } catch { /* the backend link is already gone */ }
   syncPhoneServerStatus();
+  // The light session may have been the one stopped above, or the phone's stream had the camera.
+  syncPngHeadCamera();
 }
 
 async function refreshDevices(): Promise<void> {
@@ -798,7 +1127,7 @@ async function watchDevExtensions(): Promise<void> {
     for (const item of found) {
       let manifest: ExtensionManifest;
       try { manifest = parseExtensionManifest({ ...(item.manifest as object), installPath: item.path }); }
-      catch (error) { ui.setStatus(`${item.path}: ${message(error)}`, true); continue; }
+      catch (error) { ui.setStatus(`${item.path}: ${describeManifestError(error, t, item.path)}`, true); continue; }
       ids.add(manifest.id);
       if (stamps.get(manifest.id) === item.stamp) continue;
       const previous = loadExtensions().find((extension) => extension.id === manifest.id);
@@ -871,6 +1200,8 @@ async function refreshAppPaths(): Promise<void> {
 function persistPngTuberProfile(avatar: PngTuberAvatar): void {
   const path = pngTuberPath(avatar.configId);
   const existing = loadProfiles().find((profile) => profile.path === path);
+  // A new rig starts with no OBS scene setup of its own, like a new 3D avatar (the previous avatar keeps its own).
+  if (!existing && currentProfile?.path !== path) { settings = { ...settings, obsScenes: structuredClone(defaultSettings.obsScenes) }; saveSettings(settings); }
   currentProfile = saveProfile({
     id: existing?.id ?? crypto.randomUUID(),
     name: avatar.name,
@@ -963,7 +1294,10 @@ function pngTuberDeps() {
     ensureMicrophone: () => { if (!settings.microphoneMouthEnabled) void startMicrophone(settings.microphoneId, true); },
     showStage: () => {
       // A tab a sprite has no use for (hidden by pngtuber.css) must not stay open behind the others.
-      if (document.querySelector('[data-sidebar-tab].active:is([data-sidebar-tab="expressions"], [data-sidebar-tab="modules"], [data-sidebar-tab="debug"])')) {
+      // Modules stays while Stream Integrations or OBS WebSocket is on (their rules react with the PNGTuber).
+      const modulesKept = Boolean(document.querySelector('.integrations-panel, .obs-websocket-panel'));
+      const hiddenTabs = `[data-sidebar-tab="expressions"], ${modulesKept ? '' : '[data-sidebar-tab="modules"], '}[data-sidebar-tab="debug"]`;
+      if (document.querySelector(`[data-sidebar-tab].active:is(${hiddenTabs})`)) {
         document.querySelector<HTMLButtonElement>('[data-sidebar-tab="tracking"]')?.click();
       }
       // Coming from a VRM preview on the home screen: that preview must not stay up with the sprite.
@@ -971,7 +1305,12 @@ function pngTuberDeps() {
       ui.showEditor();
       appView = 'editor';
     },
-    onAvatarReady: (avatar: PngTuberAvatar) => persistPngTuberProfile(avatar)
+    onAvatarReady: (avatar: PngTuberAvatar) => { persistPngTuberProfile(avatar); warnKeyClashes(); obsWebSocket?.avatarChanged(); },
+    setHeadTracking: (wanted: boolean) => void setPngHeadTracking(wanted),
+    setHeadCamera: (cameraId: string) => void changePngHeadCamera(cameraId),
+    // Vowel mouths (experimental): a second, finer analyser on the microphone already open.
+    setVowelAnalysis: (wanted: boolean) => audioMouthTracker.setSpectrumWanted(wanted),
+    readSpectrum: () => audioMouthTracker.readSpectrum()
   };
 }
 
@@ -1020,6 +1359,10 @@ async function openExternal(url: string): Promise<void> {
 }
 
 function updateSettings(patch: Partial<AppSettings>): void {
+  // A hand calibration from before 1.2.0 does not say which mirror setting it was taken with: the one it was used with.
+  if (patch.mirrorHandTracking !== undefined && patch.mirrorHandTracking !== settings.mirrorHandTracking && settings.handCalibration && settings.handCalibration.mirrored === undefined && patch.handCalibration === undefined) {
+    patch = { ...patch, handCalibration: stampHandCalibrationMirror(settings.handCalibration, settings.mirrorHandTracking) };
+  }
   const delegateChanged = patch.trackingDelegate !== undefined && patch.trackingDelegate !== settings.trackingDelegate;
   const engineChanged = patch.trackingEngine !== undefined && patch.trackingEngine !== settings.trackingEngine;
   settings = { ...settings, ...patch };
@@ -1035,10 +1378,16 @@ function updateSettings(patch: Partial<AppSettings>): void {
     if (settings.mouthOnlyMode) {
       tracker.stop();
       trackingActive = false;
+      // Mouth only asks for no camera: Follow the head waits until it is turned off.
+      if (pngHeadCamera) { pngHeadCamera = false; webTracker.setCaptureOverride(undefined); applyPerformanceLevel(); }
+      pngHeadResume = false;
       phoneTrackingWanted = false;
       if (!settings.microphoneMouthEnabled) void startMicrophone(settings.microphoneId, true);
       ui.setStatus(t('mouthOnlyActive'));
-    } else ui.setStatus(t('mouthOnlyDisabled'));
+    } else {
+      ui.setStatus(t('mouthOnlyDisabled'));
+      if (pngHeadWanted) { pngHeadResume = true; syncPngHeadCamera(); }
+    }
   }
   if (currentProfile) {
     currentProfile = { ...currentProfile, settings: structuredClone(settings), updatedAt: Date.now() };
@@ -1054,6 +1403,8 @@ function applySettings(patch?: Partial<AppSettings>): void {
   }
   if (!patch || patch.quality !== undefined) avatarRenderer.setQuality(settings.quality);
   if (!patch || patch.vrchatOscEnabled !== undefined || patch.vrchatOscHost !== undefined || patch.vrchatOscPort !== undefined) vrchatOsc?.configure(settings.vrchatOscEnabled, settings.vrchatOscHost, settings.vrchatOscPort);
+  // A mapping added or removed changes whether the "no face tracking" warning applies.
+  if (vrchatOsc && (!patch || patch.vrchatExpressionMappings !== undefined)) ui.setVrchatOscStatus(vrchatOsc.current, vrchatOsc.lastError, vrchatOsc.avatarInfo, settings.vrchatExpressionMappings);
   if ((!patch || patch.quality !== undefined) && isMobile()) avatarRenderer.setPixelRatioCap(mobilePixelRatio(settings.quality));
   if (!patch || patch.cameraFraming !== undefined) avatarRenderer.setCameraFraming(settings.cameraFraming);
   if (!patch || patch.lighting !== undefined) {
@@ -1081,7 +1432,7 @@ function applySettings(patch?: Partial<AppSettings>): void {
   if (!patch || patch.handTrackingQuality !== undefined) {
     tracker.setHandQuality(settings.handTrackingQuality);
     // The camera size is chosen when it opens: reopen it if the quality wants another.
-    if (patch && trackingActive && tracker.captureSizeDiffers(settings.handTrackingQuality)) void startTracking(settings.cameraId);
+    if (patch && trackingActive && !pngHeadCamera && tracker.captureSizeDiffers(settings.handTrackingQuality)) void startTracking(settings.cameraId);
   }
   if (!patch || patch.handFingerSmoothing !== undefined) tracker.setFingerSmoothing(settings.handFingerSmoothing);
   if (!patch || patch.mirrorHandTracking !== undefined) tracker.setMirrorHandTracking(settings.mirrorHandTracking);
@@ -1115,6 +1466,7 @@ function toggleStreamMode(enabled: boolean): void {
   void setStreamMode(enabled, applicationSettings.streamResolution);
   ui.setStreamMode(enabled);
   setAppState({ streamMode: enabled });
+  obsWebSocket?.streamModeChanged(enabled);
 }
 
 interface VirtualCameraDriverStatus {
@@ -1239,10 +1591,10 @@ window.addEventListener('keydown', (event) => {
   }
 });
 window.addEventListener('beforeunload', () => {
-  const state: ResumeState = { profileId: appView === 'editor' ? currentProfile?.id : undefined, tracking: trackingActive, cameraId: settings.cameraId, streamMode };
+  const state: ResumeState = { profileId: appView === 'editor' ? currentProfile?.id : undefined, tracking: trackingActive && !pngHeadCamera, cameraId: settings.cameraId, streamMode };
   try { sessionStorage.setItem(resumeKey, JSON.stringify(state)); } catch { /* storage unavailable: start fresh */ }
 });
-window.addEventListener('beforeunload', () => { void phoneLink?.stop(); tracker.stop(); audioMouthTracker.stop(); virtualCamera?.dispose(); streamIntegrations?.dispose(); void extensionRuntime.shutdown(); avatarRenderer.dispose(); });
+window.addEventListener('beforeunload', () => { vrchatOsc?.release(); void phoneLink?.stop(); tracker.stop(); audioMouthTracker.stop(); virtualCamera?.dispose(); streamIntegrations?.dispose(); obsWebSocket?.dispose(); void extensionRuntime.shutdown(); avatarRenderer.dispose(); });
 // Closing the window waits (a few seconds at most) for every extension to clean
 // up, so a plugin driving hardware can switch it off before the process ends.
 if ('__TAURI_INTERNALS__' in window && !isMobileDevice()) {
@@ -1257,6 +1609,8 @@ if (isMobileDevice()) {
   // "Use as PC camera" opens the camera in the WebView; a phone has one camera user at a
   // time, so native tracking (Camera2 in the app) closes it before the page asks.
   document.addEventListener(CAMERA_CLAIM_EVENT, (event) => {
+    // Follow the head's light session (web tracker) lets go too; it comes back when the page closes (syncPngHeadCamera).
+    if (pngHeadCamera && tracker === webTracker) { tracker.stop(); trackingActive = false; syncPngHeadCamera(); return; }
     if (tracker !== nativeTracker || !nativeTracker) return;
     const native = nativeTracker;
     trackingActive = false;
@@ -1298,15 +1652,17 @@ function loop(now: number): void {
   if (profiling) frameProfiler.begin();
   const delta = Math.min((now - lastRender || frameDuration || 1000 / 60) / 1000, 0.1);
   lastRender = now;
-  const update = settings.mouthOnlyMode ? undefined : tracker.update(settings.trackingFrameSkip);
+  // Follow the head's light session tracks the face also in mouth-only mode (its pose only).
+  const update = settings.mouthOnlyMode && !pngHeadCamera ? undefined : tracker.update(settings.trackingFrameSkip);
   if (update) { trackingFrames++; if (!settings.motionPrediction) tracking = update; }
   updateAutoGaze(now);
   const trackerDebug = tracker.getDebugInfo();
+  cameraAssistant.tick(now);
   // Detection run on this thread in this frame: not render work (see adaptPerformance).
   const detectionMs = settings.mouthOnlyMode ? 0 : trackerDebug.frameFaceMs + trackerDebug.frameHandMs;
   mainDetectionMs += detectionMs;
   // With motion prediction the head moves on between detections, at this frame's time.
-  if (settings.motionPrediction && trackingActive && !settings.mouthOnlyMode) tracking = tracker.predict(now);
+  if (settings.motionPrediction && trackingActive && (!settings.mouthOnlyMode || pngHeadCamera)) tracking = tracker.predict(now);
   if (trackingActive) tracking = steadyGaze(tracking, now);
   if (profiling) {
     frameProfiler.end('tracker');
@@ -1325,6 +1681,9 @@ function loop(now: number): void {
   const handsActive = settings.handTracking && !settings.mouthOnlyMode;
   const hands = tracker.getHands();
   announceHandGestures(handsActive ? hands : NO_HANDS);
+  // The arms and held props get the calibrated wrists; the gestures, the debug view and the
+  // hand calibration itself read the tracker's own. Uncalibrated, these are the same array.
+  const armHands = handCalibrator.apply(hands, settings.handCalibration, settings.mirrorHandTracking);
   if (loader.vrm) {
     if (previewingProfile && previewTransform && !isMobile()) {
       previewAngle = (previewAngle + delta * 22) % 360;
@@ -1333,7 +1692,7 @@ function loop(now: number): void {
     } else {
       // The camera mouth mapping governs the camera only; the microphone has its own switch
       // and the mapper combines the two (see ExpressionMapper.update).
-      const poseTracking = settings.mouthOnlyMode ? neutralTracking : tracking;
+      const poseTracking = settings.mouthOnlyMode ? neutralTracking : settings.invertHeadTurn ? invertTurn(tracking) : tracking;
       expressionInput.mapping = settings.expressionMapping;
       expressionInput.blendshapes = trackingActive && !settings.mouthOnlyMode ? tongueLipGuard.apply(tracker.getBlendshapes(), settings.perfectSync.tongue.lipDamping, delta) : NO_BLENDSHAPES;
       expressionInput.microphone = settings.microphoneMouthEnabled ? micLevel : 0;
@@ -1352,10 +1711,10 @@ function loop(now: number): void {
       // Turning hand tracking off left the arms where the last hand was. Keep easing them (and
       // the fingers) back to rest with no hands for a moment after hands go off.
       if (handsActive) handsReleaseUntil = now + 1500;
-      if (handsActive || now < handsReleaseUntil) controller.applyHands(loader.vrm, handsActive ? hands : NO_HANDS, settings.armRestAngle, settings.handArmSensitivity, settings.handDepthSensitivity, settings.handMovementRange, fingerOptions(), delta);
+      if (handsActive || now < handsReleaseUntil) controller.applyHands(loader.vrm, handsActive ? armHands : NO_HANDS, settings.armRestAngle, settings.handArmSensitivity, settings.handDepthSensitivity, settings.handMovementRange, fingerOptions(), delta);
       if (profiling) frameProfiler.end('arms');
       // After the hands: a held prop poses the arm and fingers over them.
-      if (!settings.mouthOnlyMode) handProps?.update(handsActive ? hands : NO_HANDS, handsActive, settings.armRestAngle, delta);
+      if (!settings.mouthOnlyMode) handProps?.update(handsActive ? armHands : NO_HANDS, handsActive, settings.armRestAngle, delta);
       if (profiling) frameProfiler.end('props');
       // A playing .vrma clip blends over the tracked body; the face stays tracked.
       vrmAnimations.update(delta);
@@ -1378,8 +1737,15 @@ function loop(now: number): void {
     // The VRM path already ran the tongue lip guard this frame (running it twice would step its smoothing twice).
     const oscShapes = loader.vrm && !(previewingProfile && previewTransform && !isMobile()) ? expressionInput.blendshapes : trackingActive && !settings.mouthOnlyMode ? tracker.getBlendshapes() : NO_BLENDSHAPES;
     vrchatOsc.send(oscShapes, settings.expressionMapping.neutral, tracking, hasEntries(oscShapes), now, micLevel, settings.eyeSensitivity);
+    // Expressions to the worn avatar's own parameters (experimental); nothing goes out without a mapping,
+    // and the worn avatar is only asked for while some avatar has mappings or their panel is open.
+    const vrchatAvatar = vrchatOsc.avatarParameters;
+    const watchVrchatAvatar = hasEntries(settings.vrchatExpressionMappings) || ui.vrchatMappingPanelOpen();
+    vrchatOsc.sendExpressions(vrchatAvatar ? settings.vrchatExpressionMappings[vrchatAvatar.id] ?? NO_VRCHAT_BINDINGS : NO_VRCHAT_BINDINGS, vrchatExpressionLevel, now, watchVrchatAvatar);
   }
-  pngTuber?.update(delta, micLevel, tracking);
+  // The head pose only while a camera tracks it (in the 3D avatar's convention, Invert head turn included).
+  const headTracked = trackingActive && Boolean(pngTuber?.active) && (!settings.mouthOnlyMode || pngHeadCamera);
+  pngTuber?.update(delta, micLevel, tracking, headTracked ? (settings.invertHeadTurn ? invertTurn(tracking) : tracking) : undefined);
   ui.setMicLevel(micLevel, audioMouthTracker.signal, audioMouthTracker.gate, audioMouthTracker.running);
   if (!settings.mouthOnlyMode) avatarCollisions?.update(delta);
   accessoryStudio?.update();
@@ -1441,7 +1807,8 @@ function adaptPerformance(renderFps: number): void {
   const changed = governor.sample({
     renderFps, targetFps, fullTargetFps: configured,
     frameWorkP95: work[Math.min(count - 1, Math.floor(count * 0.95))],
-    faceFps: debug.faceFps, faceWanted: trackingActive && !settings.mouthOnlyMode ? Math.min(reachable, settings.faceTrackingFps * level.faceRate) : 0,
+    // Follow the head's light session runs at its own fixed low rate: nothing for the governor to judge.
+    faceFps: debug.faceFps, faceWanted: trackingActive && !settings.mouthOnlyMode && !pngHeadCamera ? Math.min(reachable, settings.faceTrackingFps * level.faceRate) : 0,
     handFps: debug.handFps, handWanted: trackingActive && settings.handTracking && !settings.mouthOnlyMode ? Math.min(reachable, settings.handTrackingFps * level.handRate) : 0,
     cameraFps: debug.cameraFps || 30,
     detectionBusy: (debug.faceMs * debug.faceFps + (settings.handTracking ? debug.handMs * debug.handFps : 0)) / 1000,
@@ -1454,7 +1821,7 @@ function adaptPerformance(renderFps: number): void {
 function applyPerformanceLevel(): void {
   const level = settings.adaptivePerformance ? governor.current : undefined;
   avatarRenderer.setRenderScale(level?.renderScale ?? 1);
-  tracker.setFaceTrackingFps(settings.faceTrackingFps * (level?.faceRate ?? 1));
+  tracker.setFaceTrackingFps(pngHeadCamera ? PNG_HEAD_FACE_FPS : settings.faceTrackingFps * (level?.faceRate ?? 1));
   tracker.setHandTrackingFps(settings.handTrackingFps * (level?.handRate ?? 1));
 }
 
@@ -1470,7 +1837,7 @@ function detectionThread(): DetectionThread {
   return 'worker';
 }
 
-function hasEntries(record: Readonly<Record<string, number>>): boolean {
+function hasEntries(record: Readonly<Record<string, unknown>>): boolean {
   for (const _ in record) return true;
   return false;
 }
@@ -1623,10 +1990,24 @@ async function setDebugPanel(visible: boolean): Promise<void> {
 
 function message(error: unknown): string { return error instanceof Error ? error.message : String(error); }
 
+/** True for a text field or other editable element, where X/Y/Z are typed, not axis locks. */
+function isEditableTarget(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && (target.isContentEditable || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement
+    || (target instanceof HTMLInputElement && !['checkbox', 'radio', 'range', 'button', 'color'].includes(target.type)));
+}
+
 function installMouseControls(target: HTMLElement): void {
   target.style.touchAction = 'none';
   let dragMode: 'move' | 'rotate' | undefined;
   let rotateRoll = false;
+  // Blender-style axis lock: holding X, Y or Z while moving or rotating changes that axis only
+  // (see dragTransformPatch). The normal drag is unchanged.
+  let heldAxis: RotationAxis | undefined;
+  let dragAxis: RotationAxis | undefined;
+  const axisBadge = document.createElement('div');
+  axisBadge.className = 'axis-lock-badge';
+  axisBadge.hidden = true;
+  document.body.append(axisBadge);
   let dragStart = { x: 0, y: 0 };
   let startTransform: AvatarTransform = settings.avatarTransform;
   let pendingTransform: AvatarTransform | undefined;
@@ -1641,6 +2022,8 @@ function installMouseControls(target: HTMLElement): void {
     const transform = pendingTransform;
     dragMode = undefined;
     rotateRoll = false;
+    dragAxis = undefined;
+    axisBadge.hidden = true;
     pendingTransform = undefined;
     target.style.cursor = 'default';
     if (pointerId !== undefined && target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId);
@@ -1668,21 +2051,35 @@ function installMouseControls(target: HTMLElement): void {
       mouseLook = { x: normalizedX, y: normalizedY };
       return;
     }
-    const deltaX = event.clientX - dragStart.x;
-    const deltaY = event.clientY - dragStart.y;
-    if (dragMode === 'move') {
-      previewTransformPatch({
-        positionX: clamp(startTransform.positionX + deltaX * 0.004, -5, 5),
-        positionY: clamp(startTransform.positionY - deltaY * 0.004, -10, 10)
-      });
-    } else {
-      if (rotateRoll) previewTransformPatch({ rotationZ: clamp(startTransform.rotationZ + deltaX * 0.4, -180, 180) });
-      else previewTransformPatch({
-        rotationX: clamp(startTransform.rotationX + deltaY * 0.32, -180, 180),
-        rotationY: clamp(startTransform.rotationY + deltaX * 0.4, -180, 180)
-      });
+    const axis = settings.experimentalAxisLock ? heldAxis : undefined;
+    if (axis !== dragAxis) {
+      // The lock changed mid-drag: continue from where the avatar is now, without a jump.
+      dragAxis = axis;
+      dragStart = { x: event.clientX, y: event.clientY };
+      startTransform = { ...(pendingTransform ?? startTransform) };
     }
+    axisBadge.hidden = !axis;
+    if (axis) {
+      axisBadge.textContent = axis.toUpperCase();
+      axisBadge.dataset.axis = axis;
+      axisBadge.style.left = `${event.clientX + 16}px`;
+      axisBadge.style.top = `${event.clientY + 16}px`;
+    }
+    previewTransformPatch(dragTransformPatch(dragMode, axis, rotateRoll, startTransform, event.clientX - dragStart.x, event.clientY - dragStart.y));
   });
+  const axisKey = axisForKey;
+  window.addEventListener('keydown', (event) => {
+    // Axis lock off (the default): nothing to look at.
+    if (!settings.experimentalAxisLock) return;
+    const axis = axisKey(event);
+    if (!axis || isEditableTarget(event.target)) return;
+    heldAxis = axis;
+    // During a drag (move or rotate) X/Y/Z only lock the axis: an expression, outfit, OBS or prop key on the same
+    // letter must not fire too (capture phase, ahead of those listeners).
+    if (dragMode) { event.preventDefault(); event.stopImmediatePropagation(); }
+  }, true);
+  window.addEventListener('keyup', (event) => { if (heldAxis && axisKey(event) === heldAxis) heldAxis = undefined; });
+  window.addEventListener('blur', () => { heldAxis = undefined; });
   target.addEventListener('pointerup', (event) => finishDrag(event.pointerId));
   target.addEventListener('pointercancel', (event) => finishDrag(event.pointerId));
   target.addEventListener('lostpointercapture', () => { if (dragMode) finishDrag(); });
@@ -1803,12 +2200,13 @@ function clamp(value: number, min: number, max: number): number {
  */
 let calibrationRun = 0;
 let gazeWizardAbort: AbortController | undefined;
+let handWizardAbort: AbortController | undefined;
 
 /** Stops every calibration still running, so none outlives the tracking screen. */
 function cancelCalibrations(): void {
   calibrationRun++;
   // Do not leave the status line on "hold still" or a capture countdown.
-  if (calibrationTimer !== undefined || eyeCalibrationTimer !== undefined || tongueCapture || cheekCapture || gazeWizardAbort) ui.setStatus('');
+  if (calibrationTimer !== undefined || eyeCalibrationTimer !== undefined || tongueCapture || cheekCapture || gazeWizardAbort || handWizardAbort) ui.setStatus('');
   if (calibrationTimer !== undefined) { window.clearInterval(calibrationTimer); calibrationTimer = undefined; }
   ui.setCalibrationCountdown();
   if (eyeCalibrationTimer !== undefined) {
@@ -1820,6 +2218,8 @@ function cancelCalibrations(): void {
   if (cheekCapture) { cheekCapture = undefined; ui.setCheekCapturing(undefined); }
   gazeWizardAbort?.abort();
   gazeWizardAbort = undefined;
+  handWizardAbort?.abort();
+  handWizardAbort = undefined;
 }
 
 let calibrationTimer: number | undefined;
@@ -1953,6 +2353,32 @@ async function calibrateGaze(): Promise<void> {
   } finally {
     gazeCalibrationOpen = false;
     if (gazeWizardAbort === abort) gazeWizardAbort = undefined;
+  }
+}
+
+let handCalibrationOpen = false;
+/**
+ * Calibrate hands (experimental): a guided dialog (hand-wizard.ts) where the
+ * user holds a reference pose while both wrists are sampled. It reads the
+ * tracker's own hands (both engines report them in the same units), never the
+ * calibrated ones, so calibrating again does not stack on the old calibration.
+ */
+async function calibrateHands(): Promise<void> {
+  if (!trackingActive) { ui.setStatus(t('activateTrackingFirst'), true); return; }
+  if (!settings.handTracking || settings.mouthOnlyMode) { ui.setStatus(t('handCalibrationNeedsHands'), true); return; }
+  if (handCalibrationOpen) return;
+  handCalibrationOpen = true;
+  const abort = handWizardAbort = new AbortController();
+  try {
+    const result = await runHandWizard({ t, hands: () => tracker.getHands(), tone: playTone, signal: abort.signal });
+    if (!result || abort.signal.aborted) return;
+    // Remembers the mirror setting it was taken with, so toggling Mirror left and right keeps it right.
+    updateSettings({ handCalibration: { ...result, mirrored: settings.mirrorHandTracking } });
+    ui.setHandCalibrationState(true);
+    ui.setStatus(t('handCalibrationDone'));
+  } finally {
+    handCalibrationOpen = false;
+    if (handWizardAbort === abort) handWizardAbort = undefined;
   }
 }
 
@@ -2105,6 +2531,7 @@ function backToHome(): void {
   previewTransform = undefined;
   appView = 'home';
   ui.showHome();
+  obsWebSocket?.avatarChanged();
 }
 
 async function previewProfile(id: string): Promise<void> {
@@ -2142,6 +2569,7 @@ async function previewProfile(id: string): Promise<void> {
     await loader.load(await resolveAvatarUrl(path) ?? await fileUrl(path));
     if (requestId !== previewRequestId) return;
     if (loader.vrm) applyCustomExpressions(loader.vrm, profile.settings.customExpressions ?? []);
+    if (loader.vrm) { indexOutfitParts(loader.vrm); applyOutfit(loader.vrm, normalizeOutfits(profile.settings.outfits)); }
     if (accessoryStudio) await accessoryStudio.setDefinitions(profile.settings.accessories ?? []);
     if (requestId !== previewRequestId) return;
     accessoryStudio?.onAvatarLoaded();
@@ -2190,6 +2618,7 @@ function changeLocale(locale: ApplicationSettings['locale'], reopenSettings: boo
   saveApplicationSettings(applicationSettings);
   t = translator(locale);
   void rebuildLocalizedUi(reopenSettings);
+  firstRunAssistant.refresh();
 }
 
 async function rebuildLocalizedUi(reopenSettings: boolean): Promise<void> {
@@ -2200,6 +2629,8 @@ async function rebuildLocalizedUi(reopenSettings: boolean): Promise<void> {
   handProps = undefined;
   streamIntegrations?.dispose();
   streamIntegrations = undefined;
+  obsWebSocket?.dispose();
+  obsWebSocket = undefined;
   avatarCollisions?.dispose();
   avatarCollisions = undefined;
   throwables?.dispose();
@@ -2221,10 +2652,15 @@ async function rebuildLocalizedUi(reopenSettings: boolean): Promise<void> {
   fileLibrary?.dispose();
   calibrationProfiles?.dispose();
   ui = createUi(root, settings, applicationSettings, uiEvents);
-  if (vrchatOsc) ui.setVrchatOscStatus(vrchatOsc.current, vrchatOsc.lastError, vrchatOsc.avatarInfo);
+  if (vrchatOsc) {
+    ui.setVrchatOscStatus(vrchatOsc.current, vrchatOsc.lastError, vrchatOsc.avatarInfo, settings.vrchatExpressionMappings);
+    ui.setVrchatAvatarParameters(vrchatOsc.avatarParameters);
+  }
   vrmAnimations.mount(root.querySelector<HTMLElement>('#vrm-animations'));
+  outfits.mount(root.querySelector<HTMLElement>('#outfit-sets'));
   fileLibrary = mountLibrary();
   calibrationProfiles = mountCalibrationPanel();
+  cameraAssistant.refresh();
   shownCameraModes = '';
   expressionStudio = createExpressionStudio();
   syncPhoneServerStatus();
@@ -2365,7 +2801,7 @@ async function startHardwareSurvey(): Promise<void> {
 
 /** Resolves once no tutorial or notice is on screen and the window is not being streamed. */
 async function screenFreeForQuestion(): Promise<void> {
-  const busy = () => document.querySelector('.notice-modal, #tutorial-modal:not(.hidden)') !== null
+  const busy = () => document.querySelector('.notice-modal, #tutorial-modal:not(.hidden), .fra-modal') !== null
     || document.body.classList.contains('stream-mode')
     || document.body.classList.contains('preview-mode');
   while (busy()) await new Promise((resolve) => window.setTimeout(resolve, 2000));
@@ -2426,12 +2862,20 @@ async function installExtension(): Promise<void> {
     }
     let extension: ExtensionManifest;
     try {
-      extension = parseExtensionManifest(installed);
+      // The backend returns only the fields it knows; the checks read manifest.json as written (manifestVersion, author, icon…).
+      const written = await readInstalledFile(installed.installPath, 'manifest.json');
+      let source: unknown = installed;
+      if (written) {
+        try { source = { ...(JSON.parse(new TextDecoder().decode(written).replace(/^\uFEFF/, '')) as object), installPath: installed.installPath }; }
+        catch { /* the backend already parsed it; keep its copy */ }
+      }
+      extension = parseExtensionManifest(source);
+      await verifyInstalledFiles(extension, (path) => readInstalledFile(installed.installPath, path));
       const incompatible = sdkIncompatibility(extension);
       if (incompatible) throw new Error(fillText(t(incompatible.kind === 'newer' ? 'sdkNeedsNewerApp' : 'sdkIncompatible'), { name: extension.name, required: extension.sdkVersion ?? '', available: SDK_VERSION }));
     } catch (error) {
       await invoke('remove_extension_files', { id: installed.id }).catch(() => undefined);
-      throw error;
+      throw new Error(describeManifestError(error, t, installed.name || installed.id));
     }
     // An update keeps what the user already approved; new hosts or a newer consent are asked for on the next start.
     const previous = loadExtensions().find((item) => item.id === extension.id);
@@ -2441,6 +2885,15 @@ async function installExtension(): Promise<void> {
     // Updates install disabled, like new plugins: stop the version that was running.
     if (previous?.enabled) void syncBuiltInModules();
   } catch (error) { ui.setStatus(`${t('extensionInstallError')}: ${message(error)}`, true); }
+}
+
+/** A file of an extracted extension, read through the asset protocol like the runtime does, or undefined. */
+async function readInstalledFile(installPath: string | undefined, path: string): Promise<Uint8Array | undefined> {
+  if (!installPath) return undefined;
+  try {
+    const response = await fetch(convertFileSrc(`${installPath.replace(/[\\/]$/, '')}/${path}`));
+    return response.ok ? new Uint8Array(await response.arrayBuffer()) : undefined;
+  } catch { return undefined; }
 }
 
 /** A plugin switched itself off (api.extension.disable), or its consent was declined or withdrawn. */
@@ -2461,7 +2914,7 @@ function toggleExtension(id: string, enabled: boolean): void {
   const installed = loadExtensions();
   const extension = installed.find((item) => item.id === id);
   if (!extension) return;
-  // Dependencies chain (Stream Integrations → Throwables → Avatar Collisions), so walk them transitively.
+  // Dependencies chain (Throwables → Avatar Collisions; Stream Integrations runs on its own), so walk them transitively.
   const cascade = (current: typeof extension): void => {
     const related = installed.filter((item) => enabled ? current.dependencies?.includes(item.id) : item.dependencies?.includes(current.id));
     for (const item of related) {
@@ -2488,15 +2941,30 @@ function propAssetsInUse(): Set<string> {
 }
 
 async function syncBuiltInModules(): Promise<void> {
+  const run = moduleSync.then(syncModuleInstances);
+  moduleSync = run.catch(() => undefined);
+  await run;
+  // Plugins may open their own dialogs (consent, permissions) on activation. On the first run
+  // those would cover the welcome tutorial, where the language is chosen, and show in the
+  // system language; start them once the tutorial is closed, in the language picked there.
+  await firstRunTutorialClosed();
+  await extensionRuntime.sync(loadExtensions(), applicationSettings.enableExtensions);
+}
+
+/** Creates the built-in modules that are on and disposes of the ones that are off (see syncBuiltInModules). */
+async function syncModuleInstances(): Promise<void> {
   const installed = loadExtensions();
   const accessoriesEnabled = installed.some((extension) => extension.id === 'vtuber-lite.accessory-studio' && extension.enabled) && applicationSettings.enableExtensions;
   const collisionsEnabled = installed.some((extension) => extension.id === 'vtuber-lite.avatar-collisions' && extension.enabled) && applicationSettings.enableExtensions;
   const throwablesEnabled = installed.some((extension) => extension.id === 'vtuber-lite.throwables' && extension.enabled) && collisionsEnabled;
-  const integrationsEnabled = installed.some((extension) => extension.id === 'vtuber-lite.stream-integrations' && extension.enabled) && throwablesEnabled;
+  // On its own (1.2.0): a PNGTuber-only user can run stream reactions; throwing objects needs Throwables too.
+  const integrationsEnabled = installed.some((extension) => extension.id === 'vtuber-lite.stream-integrations' && extension.enabled) && applicationSettings.enableExtensions;
   const extensionSdkEnabled = installed.some((extension) => extension.id === 'vtuber-lite.extension-sdk' && extension.enabled) && applicationSettings.enableExtensions;
   // A phone has no virtual camera driver (ui.ts hides the module's switch there too).
   const virtualCameraEnabled = installed.some((extension) => extension.id === 'vtuber-lite.virtual-camera' && extension.enabled) && applicationSettings.enableExtensions && !isMobileDevice();
   const propsEnabled = installed.some((extension) => extension.id === 'vtuber-lite.hand-props' && extension.enabled) && applicationSettings.enableExtensions;
+  // OBS on this PC or another one on the network, so a phone can use it too.
+  const obsEnabled = installed.some((extension) => extension.id === 'vtuber-lite.obs-websocket' && extension.enabled) && applicationSettings.enableExtensions;
   if (accessoriesEnabled && !accessoryStudio) {
     const { AccessoryStudio } = await import('./extensions/accessory-studio');
     accessoryStudio = new AccessoryStudio(avatarRenderer, loader, settings.accessories, (accessories) => updateSettings({ accessories }), t);
@@ -2520,8 +2988,7 @@ async function syncBuiltInModules(): Promise<void> {
     const { AvatarCollisions } = await import('./extensions/avatar-collisions');
     avatarCollisions = new AvatarCollisions(avatarRenderer, loader, t);
   } else if (!collisionsEnabled && avatarCollisions) {
-    streamIntegrations?.dispose();
-    streamIntegrations = undefined;
+    streamIntegrations?.setThrowables(undefined);
     throwables?.dispose();
     throwables = undefined;
     avatarCollisions.dispose();
@@ -2530,18 +2997,37 @@ async function syncBuiltInModules(): Promise<void> {
   if (throwablesEnabled && avatarCollisions && !throwables) {
     const { ThrowablesPlayground } = await import('./extensions/throwables');
     throwables = new ThrowablesPlayground(avatarCollisions, t);
+    streamIntegrations?.setThrowables(throwables);
   } else if (!throwablesEnabled && throwables) {
-    streamIntegrations?.dispose();
-    streamIntegrations = undefined;
+    streamIntegrations?.setThrowables(undefined);
     throwables.dispose();
     throwables = undefined;
   }
-  if (integrationsEnabled && throwables && !streamIntegrations) {
+  if (integrationsEnabled && !streamIntegrations) {
     const { StreamIntegrations } = await import('./extensions/stream-integrations');
-    streamIntegrations = new StreamIntegrations(throwables, t, (event) => extensionRuntime.emit('stream-event', event));
+    streamIntegrations = new StreamIntegrations(throwables, t, (event) => extensionRuntime.emit('stream-event', event), (reaction) => pngTuber?.react(reaction),
+      { clips: () => settings.vrmAnimations ?? [], play: (id) => vrmAnimations.playById(id), onStage: vrmOnStage },
+      { ...outfitAccess, list: () => settings.outfits.sets.map((set) => ({ id: set.id, name: outfits.displayName(set) })), onStage: vrmOnStage });
   } else if (!integrationsEnabled && streamIntegrations) {
     streamIntegrations.dispose();
     streamIntegrations = undefined;
+  }
+  if (obsEnabled && !obsWebSocket) {
+    const { ObsWebSocketModule } = await import('./extensions/obs-websocket');
+    obsWebSocket = new ObsWebSocketModule({
+      t,
+      expressions: () => (pngTuber?.active ? [] : loader.getExpressions().map((expression) => expression.name)),
+      setExpression: (name, active) => ui.setExpressionActive(name, active),
+      pngReact: (emotion) => pngTuber?.react(emotion),
+      setStatus: (text, error) => ui.setStatus(text, error),
+      // Per avatar (1.2.0-beta.2): the rules, scene keys and Stream mode scenes live in the profile's settings.
+      avatarKind: () => pngTuber?.active ? 'png' : appView === 'editor' && loader.vrm ? 'vrm' : 'none',
+      avatarSettings: () => settings.obsScenes,
+      saveAvatarSettings: (obsScenes) => updateSettings({ obsScenes })
+    });
+  } else if (!obsEnabled && obsWebSocket) {
+    obsWebSocket.dispose();
+    obsWebSocket = undefined;
   }
   if (extensionSdkEnabled && !extensionSdk) {
     const { ExtensionSdkExplorer } = await import('./extensions/extension-sdk');
@@ -2560,11 +3046,6 @@ async function syncBuiltInModules(): Promise<void> {
   }
   ui.setVirtualCameraModule(virtualCameraEnabled);
   ui.setVirtualCameraActive(virtualCamera?.active ?? false);
-  // Plugins may open their own dialogs (consent, permissions) on activation. On the first run
-  // those would cover the welcome tutorial, where the language is chosen, and show in the
-  // system language; start them once the tutorial is closed, in the language picked there.
-  await firstRunTutorialClosed();
-  await extensionRuntime.sync(loadExtensions(), applicationSettings.enableExtensions);
 }
 
 /** Resolves once the welcome tutorial is not on screen (at once when it never showed). */

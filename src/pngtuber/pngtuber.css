@@ -21,6 +21,39 @@ body.pngtuber-active #canvas-host > canvas:not(#pngtuber-canvas) { display: none
    outrank it or the panel would show on every tab. */
 body.avatar-kind-png .png-panel:not([hidden]) { display: block; }
 
+/* ---------- Expressions and accessories (experimental, 1.2.0) ---------- */
+.png-extra { margin: 10px 0 4px; }
+.png-extra > summary { cursor: pointer; font-weight: 700; }
+.png-extra > button { width: 100%; margin-top: 6px; }
+.png-expression, .png-accessory { margin: 8px 0; padding: 8px; border: 1px solid #2f3746; border-radius: 8px; background: #141922; }
+.png-expression-head { display: grid; grid-template-columns: minmax(0, 1fr) 66px; gap: 5px; margin-bottom: 6px; }
+.png-expression-head button { overflow: hidden; padding: 6px; text-overflow: ellipsis; white-space: nowrap; }
+.png-expression-use.active { border-color: var(--accent-hover); background: var(--accent); box-shadow: inset 3px 0 var(--accent-text); }
+.png-key { padding-inline: 5px; color: #9eabc0; font-size: calc(11px * var(--text-scale, 1)); }
+.png-key.listening { border-color: #d9b55f; color: #ffe59b; }
+.png-expression-slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.png-slot { position: relative; display: grid; gap: 2px; justify-items: center; min-width: 0; }
+.png-slot small { overflow: hidden; max-width: 100%; color: #98a5b9; font-size: calc(9.5px * var(--text-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
+.png-thumb { display: grid; place-items: center; width: 100%; aspect-ratio: 1; padding: 2px; overflow: hidden; color: #7f8ba0; font-size: calc(16px * var(--text-scale, 1)); }
+.png-thumb img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.png-thumb-remove { position: absolute; top: -4px; right: -4px; width: 18px; height: 18px; padding: 0; border-radius: 50%; font-size: 12px; line-height: 1; }
+.png-accessory-head { display: grid; grid-template-columns: auto 38px minmax(0, 1fr) 58px 28px; gap: 5px; align-items: center; }
+.png-accessory-head .png-thumb { width: 38px; }
+.png-accessory-head input[type="text"] { min-width: 0; margin: 0; }
+.png-accessory-remove { padding: 4px 0; }
+.png-accessory-grid { margin-top: 6px; }
+.png-accessory-grid label { margin: 4px 0; }
+
+/* ---------- Vowel mouths (experimental, 1.2.0) ---------- */
+.png-vowel-list { display: grid; gap: 5px; margin: 6px 0; }
+.png-vowel { display: grid; grid-template-columns: 28px repeat(2, minmax(0, 1fr)); gap: 5px; align-items: center; padding: 5px 6px; border: 1px solid #2f3746; border-radius: 8px; background: #141922; }
+.png-vowel.active { border-color: var(--accent-hover); box-shadow: inset 3px 0 var(--accent-hover); }
+.png-vowel-name { text-align: center; font-size: calc(15px * var(--text-scale, 1)); }
+.png-vowel .png-thumb { max-width: 64px; justify-self: center; }
+.png-vowels-heard { margin: 4px 0; color: #98a5b9; font-size: calc(11px * var(--text-scale, 1)); }
+.png-vowels-heard output { color: var(--accent-text, #fff); font-weight: 700; }
+.png-vowels.off .png-vowel-list, .png-vowels.off .png-vowels-heard { opacity: 0.55; }
+
 body.avatar-kind-png details[data-panel="avatar"],
 body.avatar-kind-png details[data-panel="expressions"],
 body.avatar-kind-png .module-overview,
@@ -45,10 +78,13 @@ body.avatar-kind-png label:has(#spring-bones),
 body.avatar-kind-png label:has(#mouth-only-mode),
 body.avatar-kind-png label:has(#idle-animation) { display: none; }
 
-/* Selecting PNGTuber on the home screen: it needs nothing but a microphone, so
-   the camera and the face tracking rate have no business being offered. */
-body.select-kind-png .home-settings label:has(#home-camera),
+/* Selecting PNGTuber on the home screen: it needs nothing but a microphone, so the face
+   tracking rate has no business being offered. The camera stays, marked optional: only
+   Follow the head uses it (the same choice as Avatar → PNGTuber → Follow the head → Camera). */
 body.select-kind-png .home-settings label:has(#home-face-fps) { display: none; }
+.home-camera-optional, .home-camera-png-hint { display: none; }
+body.select-kind-png .home-camera-optional { display: inline; color: #8b97ab; font-weight: 400; }
+body.select-kind-png .home-camera-png-hint { display: block; margin: 0; color: #8b97ab; font-size: calc(10.5px * var(--text-scale, 1)); font-weight: 400; line-height: 1.35; }
 
 /* And once a rig is on screen, the same goes for the editor's camera controls. */
 /* Only the camera rows: the microphone row sits in the same panel and is the one a sprite needs. */
@@ -289,10 +325,11 @@ body.avatar-kind-png #calibrate-tracking + .hint { display: none; }
    What stays: the microphone (device, permission, sensitivity, level meter), the
    PNGTuber panel (size, voice threshold, blink, position) and Stream. */
 body.avatar-kind-png [data-sidebar-tab="expressions"],
-body.avatar-kind-png [data-sidebar-tab="modules"],
+body.avatar-kind-png:not(:has(:is(.integrations-panel, .obs-websocket-panel))) [data-sidebar-tab="modules"],
 body.avatar-kind-png [data-sidebar-tab="debug"],
 body.avatar-kind-png .m-nav-item[data-nav-tab="debug"],
-body.avatar-kind-png .m-nav-item:is([data-nav-tab="expressions"], [data-nav-tab="modules"]),
+body.avatar-kind-png .m-nav-item[data-nav-tab="expressions"],
+body.avatar-kind-png:not(:has(:is(.integrations-panel, .obs-websocket-panel))) .m-nav-item[data-nav-tab="modules"],
 body.avatar-kind-png #camera-mode-hint,
 body.avatar-kind-png details[data-panel="tracking"]:not(:has(#mouth-only-mode)),
 body.avatar-kind-png details:has(#mouth-only-mode) > :not(summary):not(label:has(#microphone-sensitivity)):not(#mic-meter),
@@ -304,3 +341,31 @@ body.avatar-kind-png .sidebar summary[data-png-title] { font-size: 0 !important;
 body.avatar-kind-png .sidebar summary[data-png-title]::before { content: attr(data-png-title); font-size: calc(11.5px * var(--text-scale, 1)); }
 /* Tracking (the microphone), Avatar and Stream: the Debug tab only shows camera, hands and face. */
 body.avatar-kind-png .sidebar-tabs { grid-template-columns: repeat(3, 1fr); }
+/* Stream Integrations and OBS WebSocket stay reachable: their rules can make the sprite react (experimental). The
+   other modules in that tab (3D accessories, props, collisions, throwables, SDK) stay hidden. */
+body.avatar-kind-png:has(:is(.integrations-panel, .obs-websocket-panel)) .sidebar-tabs { grid-template-columns: repeat(4, 1fr); }
+body.avatar-kind-png :is(.props-panel, .sdk-panel) { display: none; }
+
+/* ---------- A wider sidebar for a sprite (desktop) ----------
+   The sprite sits in the middle of the stage, so the 3D sidebar width left a wide empty strip
+   beside it. A PNGTuber's sidebar grows with the window (about 520 px on a 1300 px window) and
+   never takes more than 40 % of it, so the stage keeps the larger part. The 3D layout is untouched. */
+:root:not([data-platform="mobile"]) body.avatar-kind-png .sidebar { width: clamp(340px, 40vw, 540px); flex-basis: clamp(340px, 40vw, 540px); }
+@media (max-width: 900px) {
+  :root:not([data-platform="mobile"]) body.avatar-kind-png .sidebar { width: clamp(275px, 42vw, 360px); flex-basis: clamp(275px, 42vw, 360px); }
+}
+@media (max-width: 700px) {
+  :root:not([data-platform="mobile"]) body.avatar-kind-png .sidebar { width: min(280px, 44vw); flex-basis: min(280px, 44vw); }
+}
+/* The extra width as two columns where rows sit side by side well (from about 460 px of sidebar). */
+@container png-sidebar (min-width: 440px) {
+  .png-panel .png-panel-sliders { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .png-expression-list, .png-accessory-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; align-items: start; }
+  .png-vowel-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .png-head-follow .png-head-sliders { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 12px; }
+  /* Side by side, each slider takes its column under its name, so the rows line up. */
+  :is(.png-panel-sliders, .png-head-sliders) > label > input[type="range"] { display: block; width: 100%; margin-top: 6px; }
+}
+:root:not([data-platform="mobile"]) body.avatar-kind-png .png-panel { container: png-sidebar / inline-size; }
+.png-panel .png-panel-sliders { display: grid; gap: 0 12px; }
+.png-panel .png-panel-sliders > label { min-width: 0; }

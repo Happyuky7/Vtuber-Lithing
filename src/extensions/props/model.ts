@@ -9,6 +9,7 @@
  */
 import { isHandGesture } from '../../app/hand-pose';
 import type { BindableGesture, GestureBinding, GestureHand } from '../../app/settings';
+import type { KeyUse } from '../../app/key-registry';
 
 export type PropTemplate = 'bottle' | 'can' | 'cup' | 'mug' | 'glass' | 'boba' | 'card' | 'model';
 export const PROP_TEMPLATES: readonly PropTemplate[] = ['bottle', 'can', 'cup', 'mug', 'glass', 'boba', 'card', 'model'];
@@ -305,3 +306,11 @@ function num(value: unknown, min: number, max: number, fallback: number): number
 function color(value: unknown, fallback: string): string { return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback; }
 function hotkey(value: unknown, fallback: string): string { return typeof value === 'string' && value.length <= 24 ? value : fallback; }
 function assetId(value: unknown): string { return typeof value === 'string' && /^[a-zA-Z0-9-]{1,64}$/.test(value) ? value : ''; }
+
+/** The module's own keys (hold / put away, drink) for the shared key check (key-registry.ts). */
+export function propsKeyUses(settings: Pick<PropsSettings, 'toggleHotkey' | 'drinkHotkey'>, names: { module: string; hold: string; drink: string }): KeyUse[] {
+  return [
+    { id: 'props:toggleHotkey', key: settings.toggleHotkey, name: `${names.module}: ${names.hold}` },
+    { id: 'props:drinkHotkey', key: settings.drinkHotkey, name: `${names.module}: ${names.drink}` }
+  ].filter((use) => use.key);
+}

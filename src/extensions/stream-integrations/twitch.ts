@@ -1,3 +1,4 @@
+import { deleteSecret, readSecret, writeSecret } from '../../app/secure-secrets';
 import type { ConnectionCallbacks, StreamEvent } from './types';
 
 interface StoredTokens { clientId: string; accessToken: string; refreshToken: string; }
@@ -7,7 +8,6 @@ interface EventSubMessage {
   payload: { session?: { id: string; keepalive_timeout_seconds: number | null; reconnect_url: string | null }; subscription?: { type: string; status: string }; event?: Record<string, unknown> };
 }
 
-const tokenKey = 'kyntrum-twitch-auth';
 const eventSubUrl = 'wss://eventsub.wss.twitch.tv/ws';
 const scopes = ['channel:read:redemptions', 'bits:read', 'channel:read:subscriptions', 'moderator:read:followers', 'user:read:chat'];
 
@@ -25,6 +25,8 @@ export class TwitchConnection {
   private keepaliveSeconds = 10;
   private pendingRefresh?: Promise<void>;
   private generation = 0;
+  /** Counts Logouts: a token that arrives after one (a refresh or sign-in in flight) is not saved again. */
+  private logouts = 0;
   private readonly seenMessages: string[] = [];
 
   constructor(private readonly callbacks: ConnectionCallbacks) {}
@@ -37,7 +39,7 @@ export class TwitchConnection {
     if (!clientId) throw new Error('Client ID');
     this.callbacks.onStatus({ state: 'connecting' });
     try {
-      const stored = loadTokens();
+      const stored = await loadTokens();
       this.tokens = stored?.clientId === clientId ? stored : undefined;
       this.user = this.tokens ? await this.validate().catch(() => undefined) : undefined;
       if (!this.user && this.tokens) this.user = await this.refresh().then(() => this.validate()).catch(() => undefined);
@@ -67,7 +69,8 @@ export class TwitchConnection {
   /** Forgets the stored token so the next connection asks for authorisation again. */
   logout(): void {
     this.disconnect();
-    localStorage.removeItem(tokenKey);
+    this.logouts++;
+    void deleteSecret('twitch-auth');
     this.tokens = undefined;
     this.user = undefined;
   }
@@ -82,8 +85,9 @@ export class TwitchConnection {
       if (generation !== this.generation) throw new Error('cancelled');
       try {
         const token = await postForm<{ access_token: string; refresh_token: string }>('https://id.twitch.tv/oauth2/token', { client_id: clientId, scopes: scopes.join(' '), device_code: device.device_code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' });
+        if (generation !== this.generation) throw new Error('cancelled');
         this.tokens = { clientId, accessToken: token.access_token, refreshToken: token.refresh_token };
-        saveTokens(this.tokens);
+        void saveTokens(this.tokens);
         this.callbacks.onStatus({ state: 'connecting' });
         return;
       } catch (error) {
@@ -110,9 +114,11 @@ export class TwitchConnection {
 
   private async refreshNow(): Promise<void> {
     if (!this.tokens) throw new Error('No token');
+    const logouts = this.logouts;
     const token = await postForm<{ access_token: string; refresh_token: string }>('https://id.twitch.tv/oauth2/token', { client_id: this.tokens.clientId, grant_type: 'refresh_token', refresh_token: this.tokens.refreshToken });
+    if (logouts !== this.logouts || !this.tokens) throw new Error('Logged out');
     this.tokens = { ...this.tokens, accessToken: token.access_token, refreshToken: token.refresh_token };
-    saveTokens(this.tokens);
+    void saveTokens(this.tokens);
   }
 
   private openSocket(url: string, generation: number): void {
@@ -223,9 +229,10 @@ async function postForm<T>(url: string, fields: Record<string, string>): Promise
   return body;
 }
 
-function loadTokens(): StoredTokens | undefined {
-  try { return JSON.parse(localStorage.getItem(tokenKey) ?? 'null') ?? undefined; } catch { return undefined; }
+/** The tokens live in the system's credential store where there is one (app/secure-secrets.ts). */
+async function loadTokens(): Promise<StoredTokens | undefined> {
+  try { return JSON.parse(await readSecret('twitch-auth') ?? 'null') ?? undefined; } catch { return undefined; }
 }
 
-function saveTokens(tokens: StoredTokens): void { localStorage.setItem(tokenKey, JSON.stringify(tokens)); }
+function saveTokens(tokens: StoredTokens): Promise<unknown> { return writeSecret('twitch-auth', JSON.stringify(tokens)); }
 function wait(milliseconds: number): Promise<void> { return new Promise((resolve) => window.setTimeout(resolve, milliseconds)); }

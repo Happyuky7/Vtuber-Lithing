@@ -13,6 +13,7 @@ import type { VRM } from '@pixiv/three-vrm';
 import type { AvatarController } from '../../app/avatar-controller';
 import type { HandPose } from '../../app/face-tracker';
 import { ARTICULATION_SIZE, type HandArticulation } from '../../app/hand-pose';
+import { normalizedAxisSign, toAvatarQuaternion, toAvatarVector } from '../../app/vrm-axes';
 import { buildProp, type BuiltProp } from './builder';
 import { drinkTilt, type PropDefinition, type PropHand, type PropsSettings } from './model';
 
@@ -318,7 +319,9 @@ export class PropHolder {
       // No finger bones: guess from the forearm (the hand points away from the elbow).
       const hand = node(`${this.side}Hand`);
       const forward = hand?.position.clone().normalize() ?? new THREE.Vector3(this.side === 'left' ? 1 : -1, 0, 0);
-      const across = new THREE.Vector3(0, 0, 1).addScaledVector(forward, -forward.z).normalize();
+      // A guess in VRM 0.x axes, turned for VRM 1.0 rigs (see vrm-axes.ts).
+      const across = toAvatarVector(new THREE.Vector3(0, 0, 1), normalizedAxisSign(vrm));
+      across.addScaledVector(forward, -across.dot(forward)).normalize();
       const palm = forward.clone().cross(across).multiplyScalar(this.side === 'left' ? 1 : -1).normalize();
       const knuckle = (hand?.position.length() ?? 0.25) * 0.33;
       const fingers = [0.01, 0, -0.01, -0.02].map((offset) => ({ knuckle: forward.clone().multiplyScalar(knuckle).addScaledVector(across, offset), lengths: [knuckle * 0.45, knuckle * 0.3, knuckle * 0.25] as [number, number, number] }));
@@ -397,8 +400,10 @@ export class PropHolder {
     // from the relaxed pose the loader gives it (see VrmLoader.applyRelaxedPose).
     if (!input.handsActive) {
       const direction = this.side === 'left' ? 1 : -1;
-      upper.quaternion.setFromAxisAngle(Z_AXIS, direction * THREE.MathUtils.degToRad(THREE.MathUtils.clamp(input.restArmAngle, 15, 88)));
-      lower.quaternion.setFromAxisAngle(Z_AXIS, direction * Math.PI / 40);
+      // Written for VRM 0.x axes; turned for VRM 1.0 rigs (see vrm-axes.ts).
+      const sign = normalizedAxisSign(vrm);
+      toAvatarQuaternion(upper.quaternion.setFromAxisAngle(Z_AXIS, direction * THREE.MathUtils.degToRad(THREE.MathUtils.clamp(input.restArmAngle, 15, 88))), sign);
+      toAvatarQuaternion(lower.quaternion.setFromAxisAngle(Z_AXIS, direction * Math.PI / 40), sign);
       hand.quaternion.identity();
     }
     this.armWritten = weight > 0.002;

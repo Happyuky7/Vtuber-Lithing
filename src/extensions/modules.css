@@ -1,0 +1,291 @@
+/*
+ * Bundled module panels (editor → Modules): Accessory Studio, Hand Props, Avatar Collisions,
+ * Throwables Playground, Stream Integrations, OBS WebSocket, SDK Explorer. They follow the
+ * editor sidebar's design (theme.css): cards on --ui-card, 32px fields, switches, filled
+ * sliders with a value box, icon buttons with a tooltip, uppercase subheadings.
+ * The markup comes from extensions/module-ui.ts. Loaded after theme.css, so equal
+ * selectors here win; desktop-only and phone-only tweaks are at the end.
+ */
+
+/* ---------- Panel header and subheadings ---------- */
+.module-title { min-width: 0; overflow-wrap: anywhere; }
+:is(.accessory-panel, .collision-panel, .throwables-panel, .integrations-panel, .sdk-panel) > summary { flex-wrap: wrap; row-gap: 4px; }
+:root:not([data-platform="mobile"]) :is(.accessory-panel, .collision-panel, .throwables-panel, .integrations-panel, .sdk-panel) > summary .module-badge { margin-left: 0; }
+
+/* .module-heading, and the plain <h4> of panels that do not use the helper. */
+:is(.integrations-panel, .sdk-panel, .throwables-panel) > h4,
+.module-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 20px 0 6px;
+  color: var(--ui-muted);
+  font-size: calc(11px * var(--text-scale, 1));
+  font-weight: 650;
+  letter-spacing: .07em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+.module-heading + .hint, :is(.integrations-panel, .sdk-panel) > h4 + .hint { margin-top: 0; }
+.module-count { color: var(--ui-muted); font-size: calc(11.5px * var(--text-scale, 1)); font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; text-transform: none; }
+
+/* ---------- Buttons ---------- */
+.module-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+}
+.module-button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.module-button > .ui-icon { flex: none; width: 15px; height: 15px; color: var(--ui-muted); }
+.module-button:hover > .ui-icon { color: currentColor; }
+
+.module-icon-button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  min-height: 30px;
+  margin: 0;
+  padding: 0;
+  border-color: transparent;
+  border-radius: 7px;
+  background-color: transparent;
+  color: var(--ui-muted);
+}
+.module-icon-button > .ui-icon { width: 16px; height: 16px; }
+.module-icon-button:hover:not(:disabled) { border-color: transparent; background-color: rgba(255, 255, 255, .07); color: var(--ui-text); }
+.module-icon-button.danger:hover:not(:disabled) { background-color: rgba(196, 60, 75, .16); color: var(--ui-danger-text); }
+
+/* A grid of "add" buttons: two per row, a lone last one spans the row. */
+.module-add-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 12px 0; }
+.module-add-grid > button { width: 100%; min-height: 34px; margin: 0; padding: 6px 10px; font-size: calc(12.5px * var(--text-scale, 1)); }
+.module-add-grid > button.wide, .module-add-grid > button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+
+/* A line of text (a count) and an action on the right. */
+.module-status-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 12px 0 0; }
+.module-status-row > button { width: auto; min-height: 34px; margin: 0; padding: 6px 12px; font-size: calc(12.5px * var(--text-scale, 1)); }
+.module-meter { color: var(--ui-muted); font-size: calc(12px * var(--text-scale, 1)); font-variant-numeric: tabular-nums; }
+.module-meter:empty { display: none; }
+.module-status-row > .module-meter:empty + button { margin-left: auto; }
+
+/* Stand-alone full-width actions at the end of a panel or list. */
+:is(.throwables-panel, .integrations-panel, .props-panel) > .module-button { width: 100%; min-height: 34px; margin-top: 10px; }
+
+/* ---------- Switches without a visible label (a rule's on/off) ---------- */
+label.check.module-switch { display: inline-flex; flex: none; min-height: 0; margin: 0; font-size: 0; }
+
+/* ---------- Card lists ---------- */
+.module-card-list {
+  overflow: hidden;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-card);
+}
+.module-card-list:has(> .empty-state) { padding: 12px; }
+.module-card-list > .empty-state { margin: 0; }
+.module-card-row { padding: 8px 10px 10px 12px; }
+.module-card-row + .module-card-row { border-top: 1px solid var(--ui-line); }
+.module-row-head { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.module-row-title { flex: 1; min-width: 0; overflow: hidden; color: var(--ui-text); font-size: calc(13px * var(--text-scale, 1)); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.module-row-actions { display: flex; flex: none; gap: 2px; margin-left: auto; }
+.module-tag { flex: none; padding: 1px 6px; border: 1px solid var(--ui-line-strong); border-radius: 99px; color: var(--ui-muted); font-size: calc(10.5px * var(--text-scale, 1)); font-weight: 600; }
+
+/* ---------- Slider rows (moduleSlider): label and value box, the filled slider below ---------- */
+label.module-slider {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 4px;
+  margin: 10px 0 0;
+  color: var(--ui-text);
+  font-size: calc(12.5px * var(--text-scale, 1));
+}
+label.module-slider > span { min-width: 0; overflow-wrap: anywhere; }
+label.module-slider > input[type="range"] { grid-row: 2; grid-column: 1 / -1; width: 100%; margin: 0; padding: 0; border: 0; background: transparent; }
+label.module-slider > input.range-number { grid-row: 1; grid-column: 2; width: 64px; height: 26px; margin: 0; padding: 0 8px; font-size: calc(12px * var(--text-scale, 1)); font-variant-numeric: tabular-nums; text-align: right; }
+
+/* ---------- Throwables Playground ---------- */
+.throwables-panel .throwable-settings { display: grid; gap: 2px; }
+
+/* ---------- Stream Integrations and OBS WebSocket (shared classes) ---------- */
+.integration-platform {
+  display: block;
+  margin-top: 12px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-card);
+}
+.integrations-panel .integration-platform > h4 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  margin: 0 0 2px;
+  color: var(--ui-text);
+  font-size: calc(14px * var(--text-scale, 1));
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.integration-platform label { display: block; margin: 12px 0 0; color: var(--ui-text); font-size: calc(13px * var(--text-scale, 1)); }
+.integration-platform .hint { margin: 6px 0 0; font-size: calc(12px * var(--text-scale, 1)); }
+.integration-platform > button { width: 100%; margin-top: 12px; }
+.integration-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; margin-top: 12px; }
+.integration-actions > button { width: 100%; min-height: 34px; margin: 0; padding: 6px 12px; }
+
+/* Connection state: a chip with a coloured dot, like VRChat (OSC). */
+.integration-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 10px;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .03);
+  color: var(--ui-muted);
+  font-size: calc(11.5px * var(--text-scale, 1));
+  font-weight: 500;
+  line-height: 1.45;
+  letter-spacing: 0;
+  text-align: left;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+.integration-state:empty { display: none; }
+.integration-state::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #6b778b; }
+.integration-state:is(.connecting, .authorizing) { border-color: rgba(225, 199, 124, .45); color: #e9d394; }
+.integration-state:is(.connecting, .authorizing)::before { background: #e1c77c; }
+.integration-state.connected { border-color: rgba(61, 183, 124, .5); color: #a6f0c6; }
+.integration-state.connected::before { background: #3db77c; box-shadow: 0 0 0 3px rgba(61, 183, 124, .2); }
+.integration-state.error { border-color: rgba(255, 107, 122, .5); color: #ffb3bb; }
+.integration-state.error::before { background: #ff6b7a; }
+
+.integration-code { display: grid; gap: 8px; margin-top: 12px; padding: 12px; border: 1px solid rgba(var(--accent-rgb), .4); border-radius: 9px; background: rgba(var(--accent-rgb), .08); color: var(--ui-text); font-size: calc(12px * var(--text-scale, 1)); text-align: center; }
+.integration-code strong { color: var(--accent-text); font: 700 calc(22px * var(--text-scale, 1)) ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .18em; }
+.integration-code button { margin: 0; }
+
+/* Rules: one card each, a header (switch, event, platform, delete) and the fields in two columns. */
+.integration-rules { display: grid; gap: 8px; margin: 10px 0 0; }
+.integration-rules > .empty-state { margin: 0; }
+.integration-rule { container-type: inline-size; display: grid; gap: 10px; padding: 10px 12px 12px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius); background: var(--ui-card); }
+/* Narrow column: the platform drop-down goes under the event one, so neither is cut short. */
+.integration-rule-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+.integration-rule-head > :is([data-rule-field="platform"]:not(.vs-native), [data-rule-field="platform"] + .vs-select) { grid-column: 2; grid-row: 2; }
+@container (min-width: 330px) {
+  .integration-rule-head { grid-template-columns: auto minmax(0, 1.5fr) minmax(0, 1fr) auto; }
+  .integration-rule-head > :is([data-rule-field="platform"]:not(.vs-native), [data-rule-field="platform"] + .vs-select) { grid-column: auto; grid-row: auto; }
+}
+.integration-rule-head.obs-rule-head { grid-template-columns: auto minmax(0, 1fr) auto; }
+.integration-rule-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 8px; }
+.integration-rule-grid label, .integration-test label { display: grid; gap: 5px; align-content: start; min-width: 0; margin: 0; color: var(--ui-text); font-size: calc(12px * var(--text-scale, 1)); }
+.integration-rule-grid label.wide, .integration-test label.wide, .integration-test > .wide { grid-column: 1 / -1; }
+:is(.integration-rule, .integration-test, .obs-hotkey-row) :is(select, input[type="text"], input[type="number"]),
+.obs-websocket-panel > .integration-rule-grid select {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid var(--ui-field-line);
+  border-radius: 7px;
+  background-color: var(--ui-field);
+  color: var(--ui-text);
+  font-size: calc(12.5px * var(--text-scale, 1));
+}
+:is(.integration-rule, .integration-test, .obs-hotkey-row, .obs-websocket-panel > .integration-rule-grid) .vs-select { height: 30px; margin: 0; font-size: calc(12.5px * var(--text-scale, 1)); }
+.obs-websocket-panel > .integration-rule-grid { margin-bottom: 0; }
+.obs-hotkey-row > .hotkey { min-height: 30px; margin: 0; padding: 0 9px; font-size: calc(12px * var(--text-scale, 1)); }
+
+/* Test without going live. */
+.integration-test { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 8px; padding: 12px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius); background: var(--ui-card); }
+.integration-test > button { width: 100%; min-height: 34px; margin: 0; }
+
+/* Activity log. */
+.integration-activity {
+  display: grid;
+  gap: 0;
+  max-height: 180px;
+  margin: 0;
+  padding: 4px 12px;
+  overflow: auto;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-field);
+  color: #c9d4e7;
+  font-size: calc(12px * var(--text-scale, 1));
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  list-style: none;
+}
+.integration-activity li { padding: 6px 0; overflow-wrap: anywhere; }
+.integration-activity li + li { border-top: 1px solid var(--ui-line); }
+.integration-activity li.empty-state { margin: 0; }
+.integrations-panel > .integration-activity + .hint { margin-top: 10px; }
+.integration-throwables-off { color: #e9d394; }
+
+/* ---------- Hand Props ---------- */
+.module-segmented { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; margin: 12px 0 8px; padding: 3px; border: 1px solid var(--ui-line); border-radius: 9px; background: var(--ui-field); }
+.module-segmented > button { min-height: 28px; margin: 0; padding: 4px 8px; border: 0; border-radius: 7px; background: transparent; color: #a9b3c4; font-size: calc(12.5px * var(--text-scale, 1)); }
+.module-segmented > button:hover:not(.active) { background: rgba(255, 255, 255, .05); color: var(--ui-text); }
+:root .sidebar .module-segmented.props-hand-switch > button.active, :root:not([data-platform="mobile"]) .sidebar .module-segmented.props-hand-switch > button.active, .module-segmented > button.active { border: 0; background: var(--accent); color: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
+.props-panel .props-actions { gap: 6px; margin: 8px 0; }
+.props-panel .props-actions button { min-height: 34px; margin: 0; font-size: calc(12.5px * var(--text-scale, 1)); }
+.module-keys { gap: 6px 10px; margin: 8px 0 4px; color: var(--ui-muted); font-size: calc(12px * var(--text-scale, 1)); }
+.module-keys kbd { display: inline-block; min-width: 20px; margin-right: 2px; padding: 0 6px; border: 1px solid #3a4456; border-bottom-width: 2px; border-radius: 5px; background: var(--ui-field); color: var(--ui-text); font: 600 calc(11px * var(--text-scale, 1))/18px ui-monospace, SFMono-Regular, Consolas, monospace; text-align: center; }
+
+/* ---------- Accessory Studio ---------- */
+.accessory-panel .module-status-row [data-editor-toggle] { width: auto; margin: 0; }
+.accessory-panel .accessory-actions button { min-height: 32px; margin: 0; font-size: calc(12.5px * var(--text-scale, 1)); }
+.accessory-panel .accessory-actions .danger { border-color: rgba(196, 60, 75, .5); }
+
+/* ---------- SDK Explorer ---------- */
+.sdk-capabilities { gap: 5px; }
+.sdk-capabilities span { padding: 2px 8px; border-radius: 99px; font-size: calc(11px * var(--text-scale, 1)); }
+.sdk-panel .module-add-grid { margin: 8px 0; }
+.sdk-panel output.module-output { display: block; margin: 8px 0 0; padding: 8px 12px; border: 1px solid rgba(61, 183, 124, .4); border-radius: 9px; background: rgba(61, 183, 124, .08); color: #a6f0c6; font-size: calc(12px * var(--text-scale, 1)); }
+.sdk-panel pre { margin: 6px 0; padding: 10px 12px; border: 1px solid var(--ui-line); border-radius: 9px; background: var(--ui-field); font-size: calc(10.5px * var(--text-scale, 1)); }
+.sdk-panel .sdk-warning { margin-top: 12px; color: #e1c77c; }
+
+/* ---------- Modules list (sidebar) ---------- */
+.module-overview .module-off-notice { margin: 0 0 10px; }
+
+/* ================= Desktop sidebar ================= */
+/* The base sidebar rule makes every label > input a 32px block with a top margin: not in these rows. */
+:root:not([data-platform="mobile"]) .sidebar :is(.integration-rule-grid, .integration-test) label > :is(input[type="text"], input[type="number"]) { height: 30px; margin: 0; }
+:root:not([data-platform="mobile"]) .sidebar :is(.integration-rule-grid, .integration-test) label > :is(select, .vs-select) { margin: 0; }
+
+/* ================= Phone (android/mobile.css sets the touch sizes of the base controls) ================= */
+:root[data-platform="mobile"] :is(.integration-platform, .integration-rule, .integration-test, .obs-hotkey-row, .obs-websocket-panel > .integration-rule-grid) :is(input[type="text"], input[type="password"], input[type="number"], select) {
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--ui-field-line);
+  border-radius: 10px;
+  background-color: var(--ui-field);
+  color: var(--ui-text);
+  font-size: calc(16px * var(--text-scale, 1));
+}
+:root[data-platform="mobile"] .integration-platform label > input { margin-top: 6px; }
+:root[data-platform="mobile"] :is(.integration-rule-grid, .integration-test, .integration-platform) label { font-size: calc(13px * var(--text-scale, 1)); }
+:root[data-platform="mobile"] .module-icon-button { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
+:root[data-platform="mobile"] .module-add-grid > button, :root[data-platform="mobile"] .module-status-row > button, :root[data-platform="mobile"] .integration-actions > button { min-height: 44px; }
+:root[data-platform="mobile"] label.module-slider { font-size: calc(14px * var(--text-scale, 1)); }
+:root[data-platform="mobile"] label.module-slider > input.range-number { width: 76px; height: 38px; border: 1px solid var(--ui-field-line); border-radius: 9px; background: var(--ui-field); color: var(--ui-text); font-size: calc(16px * var(--text-scale, 1)); }
+:root[data-platform="mobile"] .integration-state { font-size: calc(12px * var(--text-scale, 1)); }
+:root[data-platform="mobile"] .module-segmented > button { min-height: 40px; }
+:root[data-platform="mobile"] .integration-activity { font-size: calc(13px * var(--text-scale, 1)); }
+/* The phone's sheet makes every button full width (mobile.css): not the icon buttons in a row. */
+:root[data-platform="mobile"] :is(.m-sheet, body) :is(.module-row-actions, .integration-rule-head, .obs-hotkey-row, .module-status-row) > button.module-icon-button.module-icon-button { width: 44px; }
+:root[data-platform="mobile"] :is(.m-sheet, body) .module-status-row > button.module-button:not(.m-sheet-handle) { width: auto; }

@@ -10,7 +10,7 @@ import ja from './ja.json';
 import ko from './ko.json';
 import zhCn from './zh-cn.json';
 
-const dictionaries = { es, en, pt, fr, de, it, ru, ja, ko, 'zh-CN': zhCn } as const;
+const dictionaries = { en, es, ja, pt, fr, de, it, ru, ko, 'zh-CN': zhCn } as const;
 export type TranslationKey = keyof typeof es.strings;
 export type Translate = (key: TranslationKey) => string;
 export interface TranslationInfo { language: string; translators: Array<{ name: string; url: string }>; }

@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { localSecretKeys } from '../app/secure-secrets';
 
 /**
  * User-visible storage on Android (see src-tauri/src/public_storage.rs).
@@ -18,8 +19,8 @@ export interface PublicPaths { dataDir: string; recordingsDir: string; }
 const chunkBytes = 768 * 1024;
 const backupFile = 'backup.json';
 const backupIntervalMs = 15_000;
-/** Secrets never leave the private WebView storage. */
-const privateKeys = new Set(['kyntrum-twitch-auth']);
+/** Secrets never leave the private WebView storage (app/secure-secrets.ts; the field is where the YouTube key was before 1.2.0). */
+const privateKeys = new Set(Object.values(localSecretKeys));
 const privateFields: Record<string, string[]> = { 'kyntrum-stream-integrations': ['youtubeApiKey'] };
 
 let pathsRequest: Promise<PublicPaths | undefined> | undefined;

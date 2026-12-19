@@ -34,15 +34,15 @@
   & button { transition: background-color .12s ease, border-color .12s ease, color .12s ease, box-shadow .12s ease; }
   & button:disabled { cursor: not-allowed; opacity: .5; }
 
-  & input[type="text"], & input[type="number"], & input[type="search"], & input[type="url"], & .text-input, & textarea, & select {
+  & input[type="text"], & input[type="password"], & input[type="number"], & input[type="search"], & input[type="url"], & .text-input, & textarea, & select {
     border: 1px solid var(--ui-field-line);
     border-radius: 7px;
     background-color: var(--ui-field);
     color: var(--ui-text);
     transition: border-color .12s ease, box-shadow .12s ease;
   }
-  & input[type="text"]:hover, & input[type="number"]:hover, & .text-input:hover, & textarea:hover { border-color: var(--ui-field-hover); }
-  & input[type="text"]:focus, & input[type="number"]:focus, & input[type="search"]:focus, & .text-input:focus, & textarea:focus {
+  & input[type="text"]:hover, & input[type="password"]:hover, & input[type="number"]:hover, & .text-input:hover, & textarea:hover { border-color: var(--ui-field-hover); }
+  & input[type="text"]:focus, & input[type="password"]:focus, & input[type="number"]:focus, & input[type="search"]:focus, & .text-input:focus, & textarea:focus {
     border-color: var(--accent);
     outline: none;
     box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .2);
@@ -147,7 +147,7 @@
   -webkit-user-select: none;
   scrollbar-color: #343e50 transparent;
 
-  & input[type="text"], & input[type="number"], & textarea, & .text-input { user-select: text; -webkit-user-select: text; }
+  & input[type="text"], & input[type="password"], & input[type="number"], & textarea, & .text-input { user-select: text; -webkit-user-select: text; }
 
   & .brand small { color: var(--ui-muted); }
   & .back-button, & .settings-button {
@@ -257,7 +257,7 @@
   & select:not(.vs-native), & .vs-select { display: flex; width: 100%; max-width: none; min-width: 0; height: var(--ui-control); margin-top: 6px; }
   & select:not(.vs-native) { padding: 0 10px; }
   & .vs-select { flex: 1 1 auto; }
-  & label > input[type="text"], & label > input[type="number"]:not(.range-number) { display: block; width: 100%; height: var(--ui-control); margin-top: 6px; padding: 0 10px; }
+  & label > input[type="text"], & label > input[type="password"], & label > input[type="number"]:not(.range-number) { display: block; width: 100%; height: var(--ui-control); margin-top: 6px; padding: 0 10px; }
 
   /* Slider rows: label and value on one line, the slider full width below. */
   & :is(details, section, .device-panel) > label:has(> input[type="range"]) {
@@ -403,7 +403,7 @@
   -webkit-user-select: none;
   scrollbar-gutter: stable;
 
-  & input[type="number"], & input[type="text"] { user-select: text; -webkit-user-select: text; }
+  & input[type="number"], & input[type="text"], & input[type="password"] { user-select: text; -webkit-user-select: text; }
   & .home-header { align-items: center; margin-bottom: 22px; }
   & .home-header p { margin: 14px 0 0; color: var(--ui-muted); }
   & .brand small { color: var(--ui-muted); }
@@ -858,6 +858,14 @@ body:is(.accessory-editing, .props-studio-open, .expression-studio-open) .hud { 
 /* A long avatar name wraps: a softer radius than the one-line pill keeps it tidy. */
 .status-chip[data-state] { border-radius: 14px; line-height: 1.4; }
 .hint.osc-warning { color: #e1c77c; }
+/* VRChat (OSC) → Expressions to avatar parameters (experimental). */
+.vrc-expressions { margin-top: 12px; }
+.vrc-expression-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; align-items: end; }
+.vrc-expression-head label, .vrc-expression-values label { margin: 0; min-width: 0; font-size: calc(12px * var(--text-scale, 1)); }
+.vrc-expression-head button { width: auto; margin: 0; padding: 6px 9px; }
+.vrc-expression-values { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+.vrc-expression-row .hint { margin: 6px 0 0; }
+#vrchat-expressions > button[data-add] { margin-top: 8px; }
 
 /* Stream mode is captured by OBS: nothing of the editing interface may show in it. */
 body:is(.stream-mode, .ui-hidden) :is(.vs-select-menu, .hud-key, .tracking-debug-overlay) { display: none !important; }

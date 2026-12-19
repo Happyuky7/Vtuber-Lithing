@@ -3,6 +3,7 @@ import type { VRMHumanBoneName } from '@pixiv/three-vrm';
 import type { AvatarRenderer } from '../app/renderer';
 import type { VrmLoader } from '../app/vrm-loader';
 import type { Translate } from '../locales';
+import { bindSliderRows, moduleButton, moduleSlider, moduleSummary } from './module-ui';
 
 export type ThrowableKind = 'ball' | 'cube' | 'star' | 'can';
 export interface ProjectileOptions { kind?: ThrowableKind; color?: number; speed?: number; size?: number; }
@@ -40,12 +41,12 @@ export class AvatarCollisions {
     this.panel.dataset.panel = 'modules';
     this.panel.hidden = !document.querySelector('[data-sidebar-tab="modules"]')?.classList.contains('active');
     this.panel.innerHTML = `
-      <summary>Avatar Collisions <span class="module-badge">${t('optimized')}</span></summary>
+      ${moduleSummary('Avatar Collisions', t('optimized'))}
       <p class="hint">${t('collisionModuleInfo')}</p>
       <label class="check"><input data-collision-debug type="checkbox" /> ${t('showCollisionZones')}</label>
-      <label>${t('objectLimit')} <input class="collision-limit" data-collision-limit type="number" min="1" max="100" step="1" value="${this.maxProjectiles}" /></label>
-      <button class="secondary" data-collision-clear>${t('clearObjects')}</button>
-      <p class="hint" data-collision-count>0 / ${this.maxProjectiles} ${t('objects')}</p>`;
+      ${moduleSlider({ label: t('objectLimit'), value: this.maxProjectiles, min: 1, max: 100, step: 1, attributes: 'class="collision-limit" data-collision-limit' })}
+      <div class="module-status-row"><span class="module-meter" data-collision-count>0 / ${this.maxProjectiles} ${t('objects')}</span>${moduleButton('trash', t('clearObjects'), 'data-collision-clear')}</div>`;
+    bindSliderRows(this.panel);
     document.querySelector('.sidebar')?.append(this.panel);
     this.panel.querySelector<HTMLInputElement>('[data-collision-debug]')?.addEventListener('change', (event) => {
       this.debugVisible = (event.target as HTMLInputElement).checked;
