@@ -12,6 +12,7 @@ import { drivesGroup, PerfectSyncDriver, suppressedSignals, TongueLipGuard, type
 import { AvatarController, type ExpressionInput, type FingerOptions } from './app/avatar-controller';
 import { AudioMouthTracker } from './app/audio-mouth-tracker';
 import { EyeCalibrationCapture } from './app/eye-openness';
+import { EyeLink } from './app/eye-link';
 import { FaceTracker, neutralTracking, type DetectionThread, type HandPose, type TrackingData } from './app/face-tracker';
 import { NativeTracker, nativeTrackingAvailable, type TrackingEngine } from './app/native-tracker';
 import { cameraLabel, parseCameraMode, webCameraModes, webDeviceCapabilities, type CameraModeSetting } from './app/camera-mode';
@@ -49,7 +50,8 @@ import { installRangeFill } from './app/range-fill';
 import { watchIconButtons } from './app/accessibility';
 import { ExtensionRuntimeHost } from './app/extension-runtime';
 import { referencedAssets } from './extensions/props/model';
-import { PHONE_LINK_CAMERA, PhoneLink, showPhoneLinkDialog, type PhoneLinkDialog, type PhoneLinkInfo, type PhoneServerStatus } from './app/phone-link';
+import { PHONE_LINK_CAMERA, PhoneLink, showPhoneLinkDialog, type PhoneLinkDialog, type PhoneLinkEnd, type PhoneLinkInfo, type PhoneServerStatus } from './app/phone-link';
+import { startHandover } from './app/handover';
 import { writePublicFile } from './android/public-storage';
 import { deleteStoredAvatar, initMobileLayer, isMobile, isMobileDevice, isPhoneCameraActive, mobilePixelRatio, pickAvatarFile, pickExtensionZip, resolveAvatarUrl, type MobileLayer } from './android';
 import { CAMERA_CLAIM_EVENT, type CameraClaim } from './android/camera-claim';
@@ -502,6 +504,8 @@ scheduleNextLoop();
 // Once after the update that narrowed the asset protocol: confirm the files saved profiles use.
 // Loading a profile waits for it (see usableFilePath).
 if (!isMobile()) void runFileAccessMigration(t);
+// For the native app to come: this app's settings and avatars, in a file it can read.
+if (!isMobileDevice()) startHandover();
 if (currentProfile) {
   ui.showEditor();
   // A PNGTuber profile points at a sprite rig, not at a file for the VRM loader.
@@ -605,6 +609,7 @@ async function loadModel(pathOverride?: string, profile?: AvatarProfile): Promis
       settings = { ...settings, avatarTransform: centered };
       saveSettings(settings);
       loader.setTransform(centered);
+      loader.settleSpringBones();
       ui.resetAvatarControls(centered);
     }
     tracking = neutralTracking;
@@ -915,6 +920,7 @@ function applyTrackerSettings(): void {
   tracker.setMirrorHandTracking(settings.mirrorHandTracking);
   tracker.setMirrorFaceTracking(settings.mirrorFaceTracking);
   tracker.setGlassesTrackingMode(settings.glassesTrackingMode);
+  tracker.setFastHeadTurns(settings.fastHeadTurns);
   tracker.setEyeOpenness(settings.eyeOpenness);
   tracker.setEyeCalibration(settings.eyeCalibration ?? undefined);
   applyGazeCalibration();
@@ -924,7 +930,7 @@ function applyTrackerSettings(): void {
 /** The phone link server as Settings → Phone camera shows it. */
 function phoneServerStatus(): PhoneServerStatus {
   if (!phoneLink || phoneLink.state === 'stopped') return { state: 'stopped' };
-  // After a disconnect the server keeps listening for the phone to come back.
+  // After a disconnect the server listens for a while for the phone to come back.
   const state = phoneLink.stream ? 'receiving' : phoneLink.state === 'connected' ? 'connected' : 'waiting';
   return { state, device: state === 'waiting' ? undefined : phoneLink.device, info: phoneLink.info };
 }
@@ -932,6 +938,12 @@ function phoneServerStatus(): PhoneServerStatus {
 function syncPhoneServerStatus(): void {
   ui.setPhoneServerStatus(phoneServerStatus());
 }
+
+const phoneLinkEndTexts: Record<PhoneLinkEnd, TranslationKey> = {
+  expired: 'phoneLinkEndedExpired',
+  lost: 'phoneLinkEndedLost',
+  'wrong-codes': 'phoneLinkEndedWrongCodes'
+};
 
 /** Asks the phone for the resolution chosen in Settings; phones that predate the request ignore it. */
 function requestPhoneQuality(): void {
@@ -967,6 +979,14 @@ async function startPhoneServer(): Promise<PhoneLinkInfo | undefined> {
       tracker.stop();
       trackingActive = false;
       ui.setStatus(t('phoneLinkDisconnected'), true);
+      syncPngHeadCamera();
+    },
+    onStopped: (reason) => {
+      // The dialog's code is no longer valid; pairing again shows a new one.
+      phoneTrackingWanted = false;
+      phoneLinkDialog?.close();
+      ui.setStatus(t(phoneLinkEndTexts[reason]), true);
+      syncPhoneServerStatus();
       syncPngHeadCamera();
     },
     onError: (error) => ui.setStatus(`${t('phoneLinkError')}: ${message(error)}`, true)
@@ -1439,6 +1459,12 @@ function applySettings(patch?: Partial<AppSettings>): void {
   if (!patch || patch.mirrorFaceTracking !== undefined) tracker.setMirrorFaceTracking(settings.mirrorFaceTracking);
   if (!patch || patch.glassesTrackingMode !== undefined) tracker.setGlassesTrackingMode(settings.glassesTrackingMode);
   if (!patch || patch.keepCameraFrameRate !== undefined) nativeTracker?.setKeepFrameRate(settings.keepCameraFrameRate);
+  if (!patch || patch.fastHeadTurns !== undefined) {
+    tracker.setFastHeadTurns(settings.fastHeadTurns);
+    controller.setFastHeadTurns(settings.fastHeadTurns);
+    // The native engine sends the landmarks this needs only from its next start.
+    if (trackingActive && tracker === nativeTracker && nativeTracker.needsRestart) void startTracking(settings.cameraId);
+  }
   if (!patch || patch.eyeOpenness !== undefined) tracker.setEyeOpenness(settings.eyeOpenness);
   if (!patch || patch.eyeCalibration !== undefined) tracker.setEyeCalibration(settings.eyeCalibration ?? undefined);
   if (!patch || patch.gazeCalibration !== undefined || patch.gazeAuto !== undefined) applyGazeCalibration();
@@ -1663,6 +1689,8 @@ function loop(now: number): void {
   mainDetectionMs += detectionMs;
   // With motion prediction the head moves on between detections, at this frame's time.
   if (settings.motionPrediction && trackingActive && (!settings.mouthOnlyMode || pngHeadCamera)) tracking = tracker.predict(now);
+  // One pair of eyes for everything that reads them; frames without a new reading keep the last ones.
+  if (settings.blinkTogether && trackingActive && (update || settings.motionPrediction)) tracking = eyeLink.apply(tracking, settings.mirrorFaceTracking, now);
   if (trackingActive) tracking = steadyGaze(tracking, now);
   if (profiling) {
     frameProfiler.end('tracker');
@@ -1674,7 +1702,7 @@ function loop(now: number): void {
   // second call in the same frame would step the envelope twice.
   const micLevel = settings.microphoneMouthEnabled ? audioMouthTracker.update(settings.microphoneSensitivity, delta) : 0;
   if (vtsMode?.active && vtubeStudio) {
-    const shapes = trackingActive ? tracker.getBlendshapes() : NO_BLENDSHAPES;
+    const shapes = trackingActive ? trackedShapes() : NO_BLENDSHAPES;
     vtubeStudio.send(tracking, shapes, hasEntries(shapes), now, micLevel, settings.eyeSensitivity);
     vtsMode.update(now);
   }
@@ -1694,7 +1722,7 @@ function loop(now: number): void {
       // and the mapper combines the two (see ExpressionMapper.update).
       const poseTracking = settings.mouthOnlyMode ? neutralTracking : settings.invertHeadTurn ? invertTurn(tracking) : tracking;
       expressionInput.mapping = settings.expressionMapping;
-      expressionInput.blendshapes = trackingActive && !settings.mouthOnlyMode ? tongueLipGuard.apply(tracker.getBlendshapes(), settings.perfectSync.tongue.lipDamping, delta) : NO_BLENDSHAPES;
+      expressionInput.blendshapes = trackingActive && !settings.mouthOnlyMode ? tongueLipGuard.apply(trackedShapes(), settings.perfectSync.tongue.lipDamping, delta) : NO_BLENDSHAPES;
       expressionInput.microphone = settings.microphoneMouthEnabled ? micLevel : 0;
       const faceSeen = hasEntries(expressionInput.blendshapes);
       const driveMode = settings.perfectSync.mode;
@@ -1735,7 +1763,7 @@ function loop(now: number): void {
   }
   if (vrchatOsc && settings.vrchatOscEnabled) {
     // The VRM path already ran the tongue lip guard this frame (running it twice would step its smoothing twice).
-    const oscShapes = loader.vrm && !(previewingProfile && previewTransform && !isMobile()) ? expressionInput.blendshapes : trackingActive && !settings.mouthOnlyMode ? tracker.getBlendshapes() : NO_BLENDSHAPES;
+    const oscShapes = loader.vrm && !(previewingProfile && previewTransform && !isMobile()) ? expressionInput.blendshapes : trackingActive && !settings.mouthOnlyMode ? trackedShapes() : NO_BLENDSHAPES;
     vrchatOsc.send(oscShapes, settings.expressionMapping.neutral, tracking, hasEntries(oscShapes), now, micLevel, settings.eyeSensitivity);
     // Expressions to the worn avatar's own parameters (experimental); nothing goes out without a mapping,
     // and the worn avatar is only asked for while some avatar has mappings or their panel is open.
@@ -2165,9 +2193,7 @@ function resetAvatar(): void {
   loader.resetPose();
   const resetTransform = loader.getCenteredTransform(framing.height);
   updateSettings({ avatarTransform: resetTransform, cameraFraming: framing });
-  loader.vrm?.humanoid.update();
-  loader.vrm?.scene.updateMatrixWorld(true);
-  loader.vrm?.springBoneManager?.reset();
+  loader.settleSpringBones();
   ui.clearExpressions();
   ui.resetAvatarControls(resetTransform);
   ui.resetCameraControls(framing);
@@ -2186,6 +2212,7 @@ function centerAvatarFace(): void {
   loader.vrm.scene.updateMatrixWorld(true);
   const centered = loader.getCenteredTransform(settings.cameraFraming.height);
   updateSettings({ avatarTransform: centered });
+  loader.settleSpringBones();
   ui.resetAvatarControls(centered);
   ui.setStatus(t('faceCentered'));
 }
@@ -2292,6 +2319,13 @@ function calibrateEyes(): void {
 const steadyGazeOut = {} as TrackingData;
 const steadyGazeHeld = { x: 0, y: 0 };
 let steadyGazeReleased = 0;
+/** Blink with both eyes (eye-link.ts): links the finished tracking, whichever engine made it. */
+const eyeLink = new EyeLink();
+/** The tracker's blendshapes, with the lids of both eyes linked while that is on. */
+function trackedShapes(): Readonly<Record<string, number>> {
+  const shapes = tracker.getBlendshapes();
+  return settings.blinkTogether ? eyeLink.applyShapes(shapes, tracking) : shapes;
+}
 function eyeClosing(data: TrackingData): boolean { return Math.max(data.blinkLeft, data.blinkRight) > 0.4; }
 function steadyGaze(data: TrackingData, now: number): TrackingData {
   if (data === steadyGazeOut || !(settings.gazeAuto || settings.gazeCalibration)) return data;
@@ -2582,6 +2616,7 @@ async function previewProfile(id: string): Promise<void> {
     const previewView = loader.getPreviewView();
     previewTransform = { ...previewView.transform, rotationX: 0, rotationY: 0, rotationZ: 0 };
     loader.setTransform(previewTransform);
+    loader.settleSpringBones();
     avatarRenderer.setCameraFraming(previewView.framing);
     avatarRenderer.setBackground('chroma', NEUTRAL_VIEWPORT_BACKGROUND);
     ui.showAvatarPreview(profile.name);
@@ -3086,11 +3121,13 @@ async function captureProfileThumbnail(): Promise<string | undefined> {
   const savedFraming = { ...settings.cameraFraming };
   try {
     const previewView = loader.getPreviewView();
+    loader.settleSpringBones();
     avatarRenderer.setCameraFraming(previewView.framing);
     await settleAvatarForThumbnail();
     return avatarRenderer.captureThumbnail();
   } finally {
     loader.setTransform(savedTransform);
+    loader.settleSpringBones();
     avatarRenderer.setCameraFraming(savedFraming);
     avatarRenderer.render();
   }

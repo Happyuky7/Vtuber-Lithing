@@ -57,6 +57,8 @@ export interface AppSettings {
   handTrackingWorker: boolean;
   /** Experimental: the avatar turns its head and body the same way as you (not as a mirror). */
   invertHeadTurn: boolean;
+  /** Experimental: less lag on large head turns (tracking-filter.ts). */
+  fastHeadTurns: boolean;
   /** Experimental: hold X, Y or Z while rotating with the mouse to lock that axis. */
   experimentalAxisLock: boolean;
   /** Experimental: hints about the light, the face's distance and the camera rate while tracking (camera-assistant.ts). */
@@ -89,6 +91,8 @@ export interface AppSettings {
   glassesTrackingMode: boolean;
   /** Settings → Eye openness: 0..1 (0.5 default), how readily a lowered lid shows on the avatar (see eyeCurve). */
   eyeOpenness: number;
+  /** Blink with both eyes, for people who never wink: both follow the more closed eye (eye-link.ts). */
+  blinkTogether: boolean;
   /** VTube Studio profiles: the Live2D model (VTube Studio's model id) this profile belongs to; '' until one is linked. */
   vtubeStudioModelId: string;
   /** VRChat (OSC, Beta): send the face tracking to VRChat as VRCFaceTracking parameters. Belongs to this machine. */
@@ -259,6 +263,7 @@ export const defaultSettings: AppSettings = {
   handTrackingQuality: 'balanced',
   handTrackingWorker: false,
   invertHeadTurn: false,
+  fastHeadTurns: false,
   experimentalAxisLock: false,
   cameraAssistant: false,
   detectionThread: 'auto',
@@ -279,6 +284,7 @@ export const defaultSettings: AppSettings = {
   mirrorFaceTracking: true,
   glassesTrackingMode: false,
   eyeOpenness: 0.5,
+  blinkTogether: false,
   vtubeStudioModelId: '',
   vrchatOscEnabled: false,
   vrchatOscHost: '127.0.0.1',
@@ -430,6 +436,7 @@ export function normalizeSettings(stored: Partial<AppSettings>, version: number,
     handTrackingWorker: stored.handTrackingWorker === true,
     // 1.2.0 experimental switches; older settings get them off.
     invertHeadTurn: stored.invertHeadTurn === true,
+    fastHeadTurns: stored.fastHeadTurns === true,
     experimentalAxisLock: stored.experimentalAxisLock === true,
     cameraAssistant: stored.cameraAssistant === true,
     // Version 34 added motion prediction and the detection thread; older profiles get the defaults.
@@ -443,6 +450,7 @@ export function normalizeSettings(stored: Partial<AppSettings>, version: number,
     keepCameraFrameRate: typeof stored.keepCameraFrameRate === 'boolean' ? stored.keepCameraFrameRate : defaultSettings.keepCameraFrameRate,
     // Version 36 added the eye openness curve and the eye calibration.
     eyeOpenness: clampSetting(stored.eyeOpenness, 0, 1, defaultSettings.eyeOpenness),
+    blinkTogether: stored.blinkTogether === true,
     vtubeStudioModelId: typeof stored.vtubeStudioModelId === 'string' ? stored.vtubeStudioModelId : '',
     eyeCalibration: normalizeEyeCalibration(stored.eyeCalibration) ?? null,
     // The pupil calibration (experimental) came later; none stored keeps the forward gaze.

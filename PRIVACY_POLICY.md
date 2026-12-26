@@ -1,6 +1,6 @@
 # Vtuber-Lithing Privacy Policy
 
-Last updated: 2026-11-22
+Last updated: 2026-12-24
 
 This policy explains what the Vtuber-Lithing application and its website
 (vtuber-lithing.happyuky7.com) do with your data. The short version: the app
@@ -29,6 +29,12 @@ the optional survey, and your camera and microphone never leave your device.
   files** lists them and frees their space. If you turn copying off, the app
   keeps only the file's path, in `allowed-files.json`, and reads only files
   you picked in its own file dialog.
+- On a computer, a copy of the settings, avatar names and file paths, and
+  PNGTuber setups is kept in `handover.json`, for the future native version of
+  the app to read if you ask it to: on Windows in
+  `%APPDATA%\Vtuber-Lithing\native`, on Linux in
+  `~/.config/Vtuber-Lithing/native`. It has no passwords, tokens or API keys,
+  and you can delete it.
 - Nothing of this is sent to us. On Windows, the uninstaller deletes this
   folder when you tick "delete app data"; otherwise it stays and you can
   delete it yourself.

@@ -393,6 +393,8 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
         <p class="hint">${t('glassesModeHint')}</p>
         <label>${t('eyesOpenness')} <input id="eye-openness" type="range" min="0" max="1" step="0.05" value="${settings.eyeOpenness}" /><output id="eye-openness-output">${formatNumber(settings.eyeOpenness)}</output></label>
         <p class="hint">${t('eyesOpennessHint')}</p>
+        <label class="check"><input id="blink-together" type="checkbox" ${settings.blinkTogether ? 'checked' : ''} /> ${t('blinkTogether')}</label>
+        <p class="hint">${t('blinkTogetherHint')}</p>
         <div class="quick-row"><button id="calibrate-eyes" class="secondary">${t('eyesCalibrate')}</button><button id="clear-eye-calibration" class="secondary" ${settings.eyeCalibration ? '' : 'hidden'}>${t('eyesCalibrationClear')}</button></div>
         <p class="hint" id="eye-calibration-status">${t(settings.eyeCalibration ? eyesCalibratedKey : 'eyesNotCalibrated')}</p>
         <div class="experimental-notice"><strong>${t('experimentalFeature')}</strong><span>${t('gazeCalibrationExperimentalHint')}</span></div>
@@ -427,6 +429,7 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
         <p class="hint" id="tracking-engine-hint">${t(nativeEngineHint())}</p>` : ''}
         <label class="check"><input id="hand-tracking-worker" type="checkbox" ${settings.handTrackingWorker ? 'checked' : ''} /> ${t('handWorker')}</label><p class="hint">${t('handWorkerHint')}</p>
         <label class="check"><input id="invert-head-turn" type="checkbox" ${settings.invertHeadTurn ? 'checked' : ''} /> ${t('invertHeadTurn')}</label><p class="hint">${t('invertHeadTurnHint')}</p>
+        <label class="check"><input id="fast-head-turns" type="checkbox" ${settings.fastHeadTurns ? 'checked' : ''} /> <span>${t('fastHeadTurns')} <span class="module-badge">${t('experimentalFeature')}</span></span></label><p class="hint">${t('fastHeadTurnsHint')}</p>
         <label class="check"><input id="experimental-axis-lock" type="checkbox" ${settings.experimentalAxisLock ? 'checked' : ''} /> ${t('experimentalAxisLock')}</label><p class="hint">${t('axisLockControl')}</p>
         <label class="check"><input id="camera-assistant" type="checkbox" ${settings.cameraAssistant ? 'checked' : ''} /> ${t('cameraAssistant')}</label><p class="hint">${t('cameraAssistantHint')}</p>
         ${isMobileDevice() ? '' : `<div class="quick-row"><button id="camera-users-check" class="secondary">${t('cameraUsersCheck')}</button></div><p class="hint" id="camera-users-result" role="status" aria-live="polite" hidden></p><p class="hint">${t('cameraUsersHint')}</p>`}
@@ -869,6 +872,7 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
   bindRange('#body-movement-range', '#body-movement-range-output', (next) => patch({ bodyMovementRange: next }));
   bindRange('#eye-sensitivity', '#eye-sensitivity-output', (next) => patch({ eyeSensitivity: next }));
   bindRange('#eye-openness', '#eye-openness-output', (next) => patch({ eyeOpenness: next }));
+  $('#blink-together').addEventListener('change', (event) => patch({ blinkTogether: (event.target as HTMLInputElement).checked }));
   $('#calibrate-eyes').addEventListener('click', events.onCalibrateEyes);
   $('#clear-eye-calibration').addEventListener('click', () => { patch({ eyeCalibration: null }); $('#clear-eye-calibration').hidden = true; $('#eye-calibration-status').textContent = t('eyesNotCalibrated'); });
   $('#calibrate-gaze').addEventListener('click', events.onCalibrateGaze);
@@ -893,6 +897,7 @@ export function createUi(root: HTMLElement, initialSettings: AppSettings, initia
   bindSelect('#hand-tracking-quality', (quality) => { if (isHandTrackingQuality(quality)) patch({ handTrackingQuality: quality }); });
   $('#hand-tracking-worker').addEventListener('change', (event) => patch({ handTrackingWorker: (event.target as HTMLInputElement).checked }));
   $('#invert-head-turn').addEventListener('change', (event) => patch({ invertHeadTurn: (event.target as HTMLInputElement).checked }));
+  $('#fast-head-turns').addEventListener('change', (event) => patch({ fastHeadTurns: (event.target as HTMLInputElement).checked }));
   $('#experimental-axis-lock').addEventListener('change', (event) => patch({ experimentalAxisLock: (event.target as HTMLInputElement).checked }));
   $('#camera-assistant').addEventListener('change', (event) => patch({ cameraAssistant: (event.target as HTMLInputElement).checked }));
   bindRange('#hand-arm-sensitivity', '#hand-arm-sensitivity-output', (next) => patch({ handArmSensitivity: next }));

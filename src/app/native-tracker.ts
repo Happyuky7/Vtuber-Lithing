@@ -15,6 +15,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { CAPTURE_SIZE, neutralTracking, samplePrediction, TRACKING_KEYS, type FaceTracker, type HandPose, type HandSideState, type HandTrackingQuality, type TrackingData, type TrackingDebugInfo } from './face-tracker';
 import { createEyesDebug, type EyeCalibration, type EyeDebug } from './eye-openness';
 import { MotionPredictor } from './motion-predictor';
+import { NativeHeadTurns } from './native-head-turns';
 import type { GazeCalibration } from './gaze';
 import type { TongueTuning } from './tongue-detector';
 import { BLENDSHAPE_CHANNELS, NativeFaceTracker, type NativeCameraMode, type NativeEye, type NativeFrame, type NativeStatus } from './native-tracking/client';
@@ -25,7 +26,7 @@ import type { CheekTuning } from './cheek-detector';
 export type TrackingEngine = Pick<FaceTracker,
   | 'initialize' | 'start' | 'stop' | 'update' | 'predict' | 'calibrate' | 'getHands' | 'getBlendshapes' | 'getDebugInfo' | 'getFaceContours'
   | 'getTongueDetector' | 'setTongueTracking' | 'setCheekTuning' | 'captureLevel' | 'setHandTracking' | 'setLowLightMode' | 'setHighLightMode' | 'setGlassesTrackingMode' | 'setDelegate'
-  | 'setFaceTrackingFps' | 'setHandTrackingFps' | 'setTrackingStability' | 'setDetectionThread' | 'setWorkerFallback' | 'setHandWorker'
+  | 'setFaceTrackingFps' | 'setHandTrackingFps' | 'setTrackingStability' | 'setFastHeadTurns' | 'setDetectionThread' | 'setWorkerFallback' | 'setHandWorker'
   | 'setHandQuality' | 'captureSizeDiffers' | 'setFingerSmoothing' | 'setMirrorHandTracking' | 'setMirrorFaceTracking' | 'setCameraMode'
   | 'setEyeOpenness' | 'setEyeCalibration' | 'setGazeCalibration'
 > & {
@@ -60,6 +61,7 @@ type OptionalSetters = Partial<{
   setEyeOpenness(sensitivity: number): void;
   setEyeCalibration(calibration: EyeCalibration | undefined): void;
   setGazeCalibration(calibration?: GazeCalibration): void;
+  setIncludeRaw(enabled: boolean): void;
 }>;
 
 /** The client's optional camera mode list (plugins from before camera modes lack the command). */
@@ -117,6 +119,12 @@ export class NativeTracker implements TrackingEngine {
   private readonly predictor = new MotionPredictor(TRACKING_KEYS.length);
   private readonly predictorScratch = new Float64Array(TRACKING_KEYS.length);
   private readonly predicted: TrackingData = { ...neutralTracking };
+  /** Fast head turns: the head is measured here from the landmarks (see NativeHeadTurns). */
+  private readonly headTurns = new NativeHeadTurns();
+  private fastHeadTurns = false;
+  /** The open camera was started with the landmarks on the wire. */
+  private startedWithLandmarks = false;
+  private readonly light = { low: false, high: false };
   private statusTimer: number | undefined;
   private status?: NativeStatus;
   /** Per-second counters for the Debug tab and the automatic performance level. */
@@ -161,7 +169,9 @@ export class NativeTracker implements TrackingEngine {
     this.forward('setCameraMode', [this.cameraMode ? { ...this.cameraMode, format: this.cameraMode.format ?? null } : null]);
     this.startedWithMode = this.cameraMode !== null && this.forwarded.has('setCameraMode');
     this.debug.cameraMode = this.startedWithMode ? this.cameraMode : null;
-    this.status = await this.client.start(index);
+    this.forward('setIncludeRaw', [this.fastHeadTurns]);
+    this.startedWithLandmarks = this.fastHeadTurns;
+    this.status = await this.client.start(index, this.fastHeadTurns ? { wire: { faceLandmarks: true } } : {});
     this.running = true;
     this.applyStatus(this.status);
     this.statusTimer = window.setInterval(() => void this.pollStatus(), STATUS_INTERVAL_MS);
@@ -187,11 +197,12 @@ export class NativeTracker implements TrackingEngine {
   }
 
   predict(now: number): TrackingData {
-    return samplePrediction(this.predictor, now, this.predictorScratch, this.predicted);
+    return samplePrediction(this.predictor, now, this.predictorScratch, this.predicted, this.fastHeadTurns ? this.headTurns.filter.reach : undefined);
   }
 
   calibrate(): void {
     this.predictor.reset();
+    this.headTurns.calibrate();
     if (this.running) this.client.calibrate();
   }
 
@@ -240,14 +251,26 @@ export class NativeTracker implements TrackingEngine {
     await this.client.setHandTracking(enabled);
   }
 
-  setLowLightMode(enabled: boolean): void { this.forward('setLowLightMode', [enabled]); }
-  setHighLightMode(enabled: boolean): void { this.forward('setHighLightMode', [enabled]); }
+  setLowLightMode(enabled: boolean): void { this.setLight('low', enabled); this.forward('setLowLightMode', [enabled]); }
+  setHighLightMode(enabled: boolean): void { this.setLight('high', enabled); this.forward('setHighLightMode', [enabled]); }
+  /** The engine measures the forward pose again when a light mode changes; so does the head measured here. */
+  private setLight(mode: 'low' | 'high', enabled: boolean): void {
+    if (this.light[mode] === enabled) return;
+    this.light[mode] = enabled;
+    this.headTurns.filter.lowLight = this.light.low;
+    this.headTurns.filter.highLight = this.light.high;
+    this.headTurns.calibrate();
+  }
+  /** Tracking → Experimental → Fast head turns. Turning it on needs the landmarks: see needsRestart. */
+  setFastHeadTurns(enabled: boolean): void { this.fastHeadTurns = enabled; }
+  /** Fast head turns was turned on after the camera opened: it takes effect when tracking starts again. */
+  get needsRestart(): boolean { return this.running && this.fastHeadTurns && !this.startedWithLandmarks; }
   setGlassesTrackingMode(enabled: boolean): void { this.forward('setGlassesTrackingMode', [enabled]); }
   /** Applies on the next start(); main.ts restarts tracking when it changes. */
   setDelegate(delegate: 'GPU' | 'CPU'): void { this.forward('setDelegate', [delegate]); }
   setFaceTrackingFps(fps: number): void { this.forward('setFaceTrackingFps', [Math.round(fps)]); }
   setHandTrackingFps(fps: number): void { this.forward('setHandTrackingFps', [Math.round(fps)]); }
-  setTrackingStability(stability: number): void { this.forward('setTrackingStability', [stability]); }
+  setTrackingStability(stability: number): void { this.headTurns.filter.stability = Math.min(1, Math.max(0, stability)); this.forward('setTrackingStability', [stability]); }
   setFingerSmoothing(smoothing: number): void { this.forward('setFingerSmoothing', [smoothing]); }
   setMirrorHandTracking(enabled: boolean): void { this.debug.mirrorHands = enabled; this.forward('setMirrorHandTracking', [enabled]); }
   setMirrorFaceTracking(enabled: boolean): void { this.forward('setMirrorFaceTracking', [enabled]); }
@@ -324,6 +347,9 @@ export class NativeTracker implements TrackingEngine {
       debug.faceFrame++;
       debug.faceMs = frame.faceMs;
       debug.faceLatencyMs = frame.latencyMs;
+      // In place: update() hands out this same object. Turned off again, the landmarks still come until
+      // the next start: the forward pose is kept up to date on a copy.
+      if (this.startedWithLandmarks && frame.tracking) this.headTurns.apply(this.fastHeadTurns ? frame.tracking : { ...frame.tracking }, frame.faceLandmarks, frame.timestamp);
       // The detection belongs to the camera frame taken latencyMs ago.
       if (frame.tracking) this.pushPrediction(frame.tracking, now - frame.latencyMs);
       this.updateCategories(frame.blendshapes);
@@ -417,6 +443,7 @@ export class NativeTracker implements TrackingEngine {
   private resetState(): void {
     this.hands = NO_HANDS;
     this.predictor.reset();
+    this.headTurns.calibrate();
     this.counts = { faces: 0, hands: 0, frames: 0, since: 0 };
     const debug = this.debug;
     debug.faceFps = debug.handFps = debug.cameraFps = 0;

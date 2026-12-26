@@ -9,6 +9,11 @@ import { MotionPredictor } from './motion-predictor';
 import { TongueDetector, type TongueTuning } from './tongue-detector';
 import { cameraModeKey, type CameraModeSetting } from './camera-mode';
 import { CheekDetector, type CheekTuning } from './cheek-detector';
+import { headFromBaseline, measureHeadPose, softDeadzone } from './head-pose';
+import { neutralTracking, TRACKING_KEYS, type TrackingData } from './tracking-data';
+import { TrackingFilter } from './tracking-filter';
+
+export { neutralTracking, TRACKING_KEYS, type TrackingData };
 
 /** Where face and hand detection run: on the main thread, or together on one worker thread. */
 export type DetectionThread = 'main' | 'worker';
@@ -234,44 +239,26 @@ export const CAPTURE_SIZE: Record<HandTrackingQuality, { width: number; height: 
   precise: { width: 1280, height: 720 }
 };
 
-export interface TrackingData {
-  headYaw: number;
-  headPitch: number;
-  headRoll: number;
-  /** Face position in the frame relative to calibration, roughly -1..1 (positive = avatar's +X / up / toward camera). */
-  headX: number;
-  headY: number;
-  headZ: number;
-  mouthOpen: number;
-  blinkLeft: number;
-  blinkRight: number;
-  eyeLookX: number;
-  eyeLookY: number;
-  happy: number;
-  angry: number;
-  surprised: number;
-}
-
-export const neutralTracking: TrackingData = {
-  headYaw: 0, headPitch: 0, headRoll: 0, headX: 0, headY: 0, headZ: 0, mouthOpen: 0,
-  blinkLeft: 0, blinkRight: 0, eyeLookX: 0, eyeLookY: 0, happy: 0, angry: 0, surprised: 0
-};
-
-/** TrackingData's keys in a fixed order, for the motion predictor's channels. */
-export const TRACKING_KEYS = Object.keys(neutralTracking) as (keyof TrackingData)[];
 /** How far each channel is predicted ahead (1 = the full velocity, 0 = held); the emotion levels are only held. */
 const PREDICTION_GAINS = Float64Array.from(TRACKING_KEYS, (key) => key === 'happy' || key === 'angry' || key === 'surprised' ? 0 : 1);
 /** Range of each channel, so a prediction never goes past what a detection can report. */
 const TRACKING_LIMITS: Record<keyof TrackingData, number> = { headYaw: 0.7, headPitch: 0.5, headRoll: 0.5, headX: 1, headY: 1, headZ: 1, mouthOpen: 1, blinkLeft: 1, blinkRight: 1, eyeLookX: 1, eyeLookY: 1, happy: 1, angry: 1, surprised: 1 };
 const UNSIGNED_KEYS = new Set<keyof TrackingData>(['mouthOpen', 'blinkLeft', 'blinkRight', 'happy', 'angry', 'surprised']);
 
+/** Channels in a fast head turn and how far each may be predicted ahead (see TrackingFilter.reach). */
+export type PredictionReach = ReadonlyMap<keyof TrackingData, number>;
+
 /**
  * The predictor's channels at render time `now`, clamped to what a detection
  * can report, written into `out` (see FaceTracker.predict; the native engine
  * predicts the same way).
  */
-export function samplePrediction(predictor: MotionPredictor, now: number, scratch: Float64Array, out: TrackingData): TrackingData {
+export function samplePrediction(predictor: MotionPredictor, now: number, scratch: Float64Array, out: TrackingData, reach?: PredictionReach): TrackingData {
   predictor.sample(now, scratch, PREDICTION_GAINS);
+  if (reach?.size) for (const [key, most] of reach) {
+    const index = TRACKING_KEYS.indexOf(key);
+    scratch[index] = clamp(scratch[index], predictor.value[index] - most, predictor.value[index] + most);
+  }
   for (let index = 0; index < TRACKING_KEYS.length; index++) {
     const key = TRACKING_KEYS[index];
     const limit = TRACKING_LIMITS[key];
@@ -281,6 +268,8 @@ export function samplePrediction(predictor: MotionPredictor, now: number, scratc
 }
 
 type Point = { x: number; y: number };
+/** The head while the forward pose is being measured. */
+const NEUTRAL_HEAD = { headYaw: 0, headPitch: 0, headRoll: 0, headX: 0, headY: 0, headZ: 0 };
 
 export class FaceTracker {
   private landmarker?: FaceLandmarker;
@@ -424,13 +413,9 @@ export class FaceTracker {
   private faceScale = 0;
   private faceCenter = { x: 0.5, y: 0.4 };
   private eyeSidesSwapped = false;
-  private trackingStability = 0.72;
-  private filteredTracking: TrackingData = { ...neutralTracking };
-  private previousTracking: TrackingData = { ...neutralTracking };
-  private trackingVelocity: TrackingData = { ...neutralTracking };
-  private lastFilterTimestamp = -Infinity;
+  /** The stability filter of every channel (see tracking-filter.ts). */
+  private readonly filter = new TrackingFilter();
   private lastFaceSeen = -Infinity;
-  private poseHistory: TrackingData[] = [];
   /**
    * Raw MediaPipe blendshape scores of the last face frame, renamed to the
    * avatar's sides: `Left` is the avatar's left eye/brow/mouth corner whatever
@@ -545,7 +530,7 @@ export class FaceTracker {
 
   setLowLightMode(enabled: boolean): void {
     if (this.lowLightMode === enabled) return;
-    this.lowLightMode = enabled;
+    this.lowLightMode = this.filter.lowLight = enabled;
     this.eyeOpenness.setLowLight(enabled);
     this.updateFaceConfidenceOptions();
     this.updateHandConfidenceOptions();
@@ -553,7 +538,7 @@ export class FaceTracker {
   }
   setHighLightMode(enabled: boolean): void {
     if (this.highLightMode === enabled) return;
-    this.highLightMode = enabled;
+    this.highLightMode = this.filter.highLight = enabled;
     this.updateFaceConfidenceOptions();
     this.updateHandConfidenceOptions();
     if (this.stream) this.calibrate();
@@ -564,7 +549,9 @@ export class FaceTracker {
    * for the PNGTuber's Follow the head; undefined goes back to the usual size. Applies the next time the camera opens.
    */
   setCaptureOverride(capture: { width: number; height: number; fps: number } | undefined): void { this.captureOverride = capture; }
-  setTrackingStability(stability: number): void { this.trackingStability = clamp(stability, 0, 1); }
+  setTrackingStability(stability: number): void { this.filter.stability = clamp(stability, 0, 1); }
+  /** Tracking → Experimental → Fast head turns (see TrackingFilter). */
+  setFastHeadTurns(enabled: boolean): void { this.filter.fastTurns = enabled; }
   setDelegate(delegate: 'GPU' | 'CPU'): void {
     if (this.delegate === delegate) return;
     this.delegate = delegate;
@@ -1125,22 +1112,10 @@ export class FaceTracker {
     this.lastFaceSeen = timestamp;
 
     const p = (index: number): Point => points[index];
-    const averagePoint = (...indices: number[]): Point => ({
-      x: indices.reduce((sum, index) => sum + p(index).x, 0) / indices.length,
-      y: indices.reduce((sum, index) => sum + p(index).y, 0) / indices.length
-    });
-    const leftEye = averagePoint(33, 133, 159, 145);
-    const rightEye = averagePoint(263, 362, 386, 374);
-    const nose = averagePoint(1, 4, 5, 195);
-    const eyeCenter = { x: (leftEye.x + rightEye.x) / 2, y: (leftEye.y + rightEye.y) / 2 };
-    const eyeDelta = { x: rightEye.x - leftEye.x, y: rightEye.y - leftEye.y };
-    const eyeDistance = Math.max(0.001, Math.hypot(eyeDelta.x, eyeDelta.y));
-    const eyeAxis = { x: eyeDelta.x / eyeDistance, y: eyeDelta.y / eyeDistance };
+    const { eyeCenter, eyeDelta, eyeDistance, yaw: rawYaw, pose } = measureHeadPose(points);
     this.faceScale = Math.hypot(eyeDelta.x, eyeDelta.y * this.frameAspect());
     this.faceCenter = eyeCenter;
     this.rememberFaceRegion(points, timestamp);
-    const faceDownAxis = { x: -eyeAxis.y, y: eyeAxis.x };
-    const noseOffset = { x: nose.x - eyeCenter.x, y: nose.y - eyeCenter.y };
     const blend = (name: string): number => result.faceBlendshapes[0]?.categories.find((c) => c.categoryName === name)?.score ?? 0;
     const eyeRatio = (outer: number, inner: number, upperA: number, upperB: number, lowerA: number, lowerB: number): number => {
       const width = Math.max(0.001, distance(p(outer), p(inner)));
@@ -1169,7 +1144,7 @@ export class FaceTracker {
     cuesLeft.blink = eyeBlend('eyeBlink', 'Left');
     // Each eye on its own up to a small difference; more of one eye closing alone needs a clear
     // wink, and a smile or a look to the side (which narrow one eye) is not one (combineEyes).
-    const expression = eyeExpressionLevel(blend, rawYawEstimate(noseOffset, eyeAxis, eyeDistance) - this.baseline.yaw);
+    const expression = eyeExpressionLevel(blend, rawYaw - this.baseline.yaw);
     const [blinkRight, blinkLeft] = this.eyeOpenness.update(cuesRight, cuesLeft, timestamp, this.eyeClosure, expression);
     const irisOffset = (iris: number, cornerA: number, cornerB: number, upper: number, lower: number): { x: number; y: number } => {
       if (!points[iris]) return { x: 0, y: 0 };
@@ -1192,18 +1167,9 @@ export class FaceTracker {
     const blendEyeX = gazeMix(eyeBlend('eyeLookIn', 'Right') - eyeBlend('eyeLookOut', 'Right'), eyeBlend('eyeLookOut', 'Left') - eyeBlend('eyeLookIn', 'Left'));
     const blendEyeY = gazeMix(eyeBlend('eyeLookUp', 'Right') - eyeBlend('eyeLookDown', 'Right'), eyeBlend('eyeLookUp', 'Left') - eyeBlend('eyeLookDown', 'Left'));
     const raw = {
-      // Measure yaw and pitch in the face's own 2D reference frame. Using the
-      // screen X/Y axes made a head roll look like a large pitch movement.
-      yaw: clamp(rawYawEstimate(noseOffset, eyeAxis, eyeDistance), -0.7, 0.7),
-      pitch: clamp(-(noseOffset.x * faceDownAxis.x + noseOffset.y * faceDownAxis.y) / eyeDistance * 1.1, -0.5, 0.5),
-      roll: Math.atan2(eyeDelta.y, eyeDelta.x),
+      ...pose,
       eyeX: blendEyeX * (this.glassesTrackingMode ? 0.8 : 0.55) + irisX * (this.glassesTrackingMode ? 0.2 : 0.45),
-      eyeY: blendEyeY * (this.glassesTrackingMode ? 0.85 : 0.65) - irisY * (this.glassesTrackingMode ? 0.15 : 0.35),
-      x: eyeCenter.x,
-      y: eyeCenter.y,
-      // The projected eye distance shrinks as the head turns; undo that so a
-      // head turn is not read as leaning away from the camera.
-      size: eyeDistance / Math.max(0.6, Math.cos(Math.asin(clamp(rawYawEstimate(noseOffset, eyeAxis, eyeDistance), -0.8, 0.8))))
+      eyeY: blendEyeY * (this.glassesTrackingMode ? 0.85 : 0.65) - irisY * (this.glassesTrackingMode ? 0.15 : 0.35)
     };
     if (this.calibrationFrames > 0) {
       this.calibrationSum.yaw += raw.yaw;
@@ -1231,14 +1197,7 @@ export class FaceTracker {
     const calibrating = this.calibrationFrames > 0;
     const gaze = this.gazeCalibration;
     const measured: TrackingData = {
-      headYaw: calibrating ? 0 : softDeadzone(clamp(raw.yaw - this.baseline.yaw, -0.7, 0.7), 0.006),
-      headPitch: calibrating ? 0 : softDeadzone(clamp(raw.pitch - this.baseline.pitch, -0.5, 0.5), 0.006),
-      headRoll: calibrating ? 0 : softDeadzone(clamp(raw.roll - this.baseline.roll, -0.5, 0.5), 0.008),
-      // Raw camera X grows toward the user's left, which is the avatar's +X
-      // when it mirrors the user (same convention as headYaw).
-      headX: calibrating ? 0 : softDeadzone(clamp(-(raw.x - this.baseline.x) / 0.22, -1, 1), 0.02),
-      headY: calibrating ? 0 : softDeadzone(clamp(-(raw.y - this.baseline.y) / 0.2, -1, 1), 0.02),
-      headZ: calibrating || this.baseline.size <= 0 ? 0 : softDeadzone(clamp((raw.size / this.baseline.size - 1) / 0.35, -1, 1), 0.03),
+      ...calibrating ? NEUTRAL_HEAD : headFromBaseline(raw, this.baseline),
       mouthOpen: clamp(blend('jawOpen') || distance(p(13), p(14)) / eyeDistance * 3, 0, 1),
       blinkLeft: this.mirrorFaceTracking ? blinkRight : blinkLeft,
       blinkRight: this.mirrorFaceTracking ? blinkLeft : blinkRight,
@@ -1673,8 +1632,8 @@ export class FaceTracker {
     // Keep the filter clock running while detection is briefly interrupted. If
     // it went stale for more than 500 ms, smoothTracking would reset directly
     // to neutral instead of easing back once the hold interval expires.
-    if (timestamp - this.lastFaceSeen < holdDuration) return this.smoothTracking(this.filteredTracking, timestamp);
-    return this.smoothTracking(neutralTracking, timestamp);
+    if (timestamp - this.lastFaceSeen < holdDuration) return this.smoothTracking(this.filter.value, timestamp, false);
+    return this.smoothTracking(neutralTracking, timestamp, false);
   }
 
   private measureCenterLuminance(): number {
@@ -1724,7 +1683,7 @@ export class FaceTracker {
    * Returns the same object every call.
    */
   predict(now: number): TrackingData {
-    return samplePrediction(this.predictor, now, this.predictorScratch, this.predicted);
+    return samplePrediction(this.predictor, now, this.predictorScratch, this.predicted, this.filter.reach);
   }
 
   /** Feeds a filtered detection to the predictor. */
@@ -1735,51 +1694,14 @@ export class FaceTracker {
     return filtered;
   }
 
-  private smoothTracking(input: TrackingData, timestamp: number): TrackingData {
-    if (!Number.isFinite(this.lastFilterTimestamp) || timestamp - this.lastFilterTimestamp > 500) {
-      const start = { ...input };
-      for (const key of TRACKING_KEYS) if (!Number.isFinite(start[key])) start[key] = neutralTracking[key];
-      this.filteredTracking = start;
-      this.previousTracking = { ...start };
-      this.trackingVelocity = { ...neutralTracking };
-      this.lastFilterTimestamp = timestamp;
-      return this.remember({ ...this.filteredTracking }, timestamp);
-    }
-    const delta = clamp((timestamp - this.lastFilterTimestamp) / 1000, 1 / 240, 0.2);
-    this.lastFilterTimestamp = timestamp;
-    const lightPenalty = this.lowLightMode ? 0.24 : this.highLightMode ? 0.14 : 0;
-    const stability = clamp(this.trackingStability + lightPenalty, 0, 1);
-    this.poseHistory.push({ ...input });
-    if (this.poseHistory.length > 3) this.poseHistory.shift();
-    const source = { ...input };
-    if ((this.lowLightMode || this.highLightMode) && this.poseHistory.length === 3) {
-      for (const key of ['headYaw', 'headPitch', 'headRoll', 'headX', 'headY', 'headZ', 'eyeLookX', 'eyeLookY'] as const) {
-        source[key] = median3(this.poseHistory[0][key], this.poseHistory[1][key], this.poseHistory[2][key]);
-      }
-    }
-    for (const key of Object.keys(source) as (keyof TrackingData)[]) {
-      // A non-finite reading would stay in the filter (and the avatar) for good: hold the last value.
-      if (!Number.isFinite(source[key])) source[key] = this.filteredTracking[key];
-      const maximumStep = trackingStepLimit(key, delta, this.lowLightMode, this.highLightMode);
-      const target = this.filteredTracking[key] + clamp(source[key] - this.filteredTracking[key], -maximumStep, maximumStep);
-      const derivative = (target - this.previousTracking[key]) / delta;
-      const derivativeAlpha = lowPassAlpha(delta, 1.25);
-      this.trackingVelocity[key] += (derivative - this.trackingVelocity[key]) * derivativeAlpha;
-      const tuning = filterTuning(key, stability);
-      const cutoff = tuning.minCutoff + tuning.beta * Math.abs(this.trackingVelocity[key]);
-      this.filteredTracking[key] += (target - this.filteredTracking[key]) * lowPassAlpha(delta, cutoff);
-      this.previousTracking[key] = target;
-    }
-    return this.remember({ ...this.filteredTracking }, timestamp);
+  /** `seen` false: there was no face, and `input` is the held or neutral pose. */
+  private smoothTracking(input: TrackingData, timestamp: number, seen = true): TrackingData {
+    return this.remember(this.filter.update(input, timestamp, seen), timestamp);
   }
 
   private resetTrackingFilter(): void {
-    this.filteredTracking = { ...neutralTracking };
-    this.previousTracking = { ...neutralTracking };
-    this.trackingVelocity = { ...neutralTracking };
-    this.lastFilterTimestamp = -Infinity;
+    this.filter.reset();
     this.lastFaceSeen = -Infinity;
-    this.poseHistory = [];
     this.predictor.reset();
   }
 
@@ -1814,33 +1736,4 @@ function normalize3(vector: Vec3): Vec3 {
   const length = Math.hypot(...vector);
   return length < 1e-9 ? [0, 1, 0] : [vector[0] / length, vector[1] / length, vector[2] / length];
 }
-function rawYawEstimate(noseOffset: Point, eyeAxis: Point, eyeDistance: number): number {
-  return -(noseOffset.x * eyeAxis.x + noseOffset.y * eyeAxis.y) / eyeDistance * 1.3;
-}
 function clamp(value: number, min: number, max: number): number { return Math.min(max, Math.max(min, value)); }
-function softDeadzone(value: number, threshold: number): number {
-  const magnitude = Math.abs(value);
-  return magnitude <= threshold ? 0 : Math.sign(value) * (magnitude - threshold);
-}
-function lowPassAlpha(delta: number, cutoff: number): number {
-  const timeConstant = 1 / (2 * Math.PI * Math.max(0.01, cutoff));
-  return 1 / (1 + timeConstant / delta);
-}
-function median3(a: number, b: number, c: number): number {
-  return a + b + c - Math.min(a, b, c) - Math.max(a, b, c);
-}
-function trackingStepLimit(key: keyof TrackingData, delta: number, lowLight: boolean, highLight: boolean): number {
-  const lightScale = lowLight ? 0.52 : highLight ? 0.68 : 1;
-  if (key === 'headYaw' || key === 'headPitch' || key === 'headRoll' || key === 'headX' || key === 'headY' || key === 'headZ') return (0.018 + delta * 2.8) * lightScale;
-  if (key === 'eyeLookX' || key === 'eyeLookY') return (0.03 + delta * 4.2) * lightScale;
-  if (key === 'mouthOpen') return 0.55;
-  if (key === 'blinkLeft' || key === 'blinkRight') return 1;
-  return 0.35;
-}
-function filterTuning(key: keyof TrackingData, stability: number): { minCutoff: number; beta: number } {
-  if (key === 'blinkLeft' || key === 'blinkRight') return { minCutoff: 4.5 - stability * 1.5, beta: 1.2 - stability * 0.35 };
-  if (key === 'mouthOpen') return { minCutoff: 3.2 - stability * 1.25, beta: 0.9 - stability * 0.3 };
-  if (key === 'happy' || key === 'angry' || key === 'surprised') return { minCutoff: 2.4 - stability, beta: 0.7 - stability * 0.25 };
-  if (key === 'eyeLookX' || key === 'eyeLookY') return { minCutoff: 2.1 - stability * 1.2, beta: 0.65 - stability * 0.28 };
-  return { minCutoff: 2.6 - stability * 1.55, beta: 0.8 - stability * 0.32 };
-}

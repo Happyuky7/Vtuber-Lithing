@@ -16,6 +16,11 @@
  * still in place, so bones nobody else poses each frame (the relaxed arms with hand tracking
  * off) return to where they were and nothing feeds the clip back into tracking. A bone another
  * writer changed meanwhile (a pose reset, a new arm rest angle) keeps that change.
+ *
+ * The clip's pose is sampled from its tracks every frame rather than read back from the bones:
+ * the mixer only writes a value that changed since its last write, so a clip holding a pose
+ * (unchanged keyframes, or clamped/looping past its last one) would otherwise show the base pose
+ * beginFrame() put back.
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -49,13 +54,26 @@ interface BoneSlot {
   scratch: THREE.Quaternion;
 }
 
+/**
+ * A clip ready to play on one avatar. The samplers read the clip's own pose at a time: the
+ * mixer writes a bone only when its value changed since its last write, so while a clip holds
+ * a pose it writes nothing, and beginFrame() has meanwhile put the base pose back.
+ */
+interface PreparedClip {
+  clip: THREE.AnimationClip;
+  /** Bone nodes the clip moves, with the sampler of each one's rotation. */
+  rotations: Map<THREE.Object3D, THREE.Interpolant>;
+  /** The sampler of the hips' translation, when the clip moves the hips. */
+  translation?: THREE.Interpolant;
+}
+
 interface Playback {
   entry: VrmAnimationEntry;
   action: THREE.AnimationAction;
   clip: THREE.AnimationClip;
-  /** Bone nodes the clip moves. */
-  animated: Set<THREE.Object3D>;
-  hasTranslation: boolean;
+  /** Bone nodes the clip moves, with the sampler of each one's rotation. */
+  rotations: Map<THREE.Object3D, THREE.Interpolant>;
+  translation?: THREE.Interpolant;
   loop: boolean;
   elapsed: number;
   /** Elapsed time when stop() was asked; undefined while playing. */
@@ -76,7 +94,7 @@ export interface VrmAnimationPlayerOptions {
 export class VrmAnimationPlayer {
   private readonly loader = new GLTFLoader();
   private readonly files = new Map<string, Promise<VRMAnimation>>();
-  private readonly clips = new Map<string, { clip: THREE.AnimationClip; animated: Set<THREE.Object3D>; hasTranslation: boolean }>();
+  private readonly clips = new Map<string, PreparedClip>();
   private vrm?: VRM;
   private mixer?: THREE.AnimationMixer;
   private slots: BoneSlot[] = [];
@@ -119,7 +137,7 @@ export class VrmAnimationPlayer {
     action.clampWhenFinished = true;
     action.setEffectiveWeight(1);
     action.play();
-    this.playback = { entry, action, clip: prepared.clip, animated: prepared.animated, hasTranslation: prepared.hasTranslation, loop: entry.loop, elapsed: 0, crossFade };
+    this.playback = { entry, action, clip: prepared.clip, rotations: prepared.rotations, translation: prepared.translation, loop: entry.loop, elapsed: 0, crossFade };
     this.options.onChange?.(entry);
   }
 
@@ -158,7 +176,9 @@ export class VrmAnimationPlayer {
     playback.elapsed += step;
     for (const slot of this.slots) slot.base.copy(slot.node.quaternion);
     if (this.hips) this.hipsBase.copy(this.hips.position);
+    // The mixer keeps the clock (loop, clamp at the end); the pose is read from the clip itself.
     this.mixer.update(step);
+    const time = playback.action.time;
 
     const duration = playback.clip.duration;
     const fadeIn = playback.crossFade ? 1 : Math.min(1, playback.elapsed / ANIMATION_FADE);
@@ -173,9 +193,10 @@ export class VrmAnimationPlayer {
 
     for (const slot of this.slots) {
       const shown = slot.scratch;
-      if (playback.animated.has(slot.node)) {
-        // The mixer wrote the clip's rotation; the additive bones put the tracked one on top.
-        shown.copy(slot.node.quaternion);
+      const sampler = playback.rotations.get(slot.node);
+      if (sampler) {
+        // The clip's rotation; the additive bones put the tracked one on top.
+        shown.fromArray(sampler.evaluate(time)).normalize();
         if (slot.additive) shown.multiply(slot.base);
         shown.copy(slot.base.clone().slerp(shown, weight));
       } else shown.copy(slot.base);
@@ -185,7 +206,10 @@ export class VrmAnimationPlayer {
     }
     if (this.hips) {
       const shown = this.hipsScratch.copy(this.hipsBase);
-      if (playback.hasTranslation) shown.addScaledVector(this.hips.position.clone().sub(this.hipsRest), weight);
+      if (playback.translation) {
+        const offset = new THREE.Vector3().fromArray(playback.translation.evaluate(time)).sub(this.hipsRest);
+        shown.addScaledVector(offset, weight);
+      }
       if (handover < 1) shown.copy(this.hipsFrom.clone().lerp(shown, handover));
       this.hips.position.copy(shown);
       this.hipsWritten.copy(shown);
@@ -248,29 +272,32 @@ export class VrmAnimationPlayer {
     return request;
   }
 
-  private clipFor(path: string, animation: VRMAnimation, vrm: VRM): { clip: THREE.AnimationClip; animated: Set<THREE.Object3D>; hasTranslation: boolean } {
+  private clipFor(path: string, animation: VRMAnimation, vrm: VRM): PreparedClip {
     const cached = this.clips.get(path);
     if (cached) return cached;
     const humanoid = vrm.humanoid;
     const metaVersion = vrm.meta?.metaVersion === '0' ? '0' : '1';
     const { rotation, translation } = createVRMAnimationHumanoidTracks(animation, humanoid, metaVersion);
     const tracks: THREE.KeyframeTrack[] = [];
-    const animated = new Set<THREE.Object3D>();
+    const rotations = new Map<THREE.Object3D, THREE.Interpolant>();
     for (const [name, track] of rotation) {
       const node = humanoid.getNormalizedBoneNode(name);
       if (!node || FACE_BONES.has(name)) continue;
       // Bound by uuid: node names may hold characters PropertyBinding reads as paths.
       track.name = `${node.uuid}.quaternion`;
       tracks.push(track);
-      animated.add(node);
+      // The same interpolation the mixer uses for this track.
+      rotations.set(node, track.createInterpolant());
     }
     const hipsTrack = translation.get('hips');
     const hips = humanoid.getNormalizedBoneNode('hips');
+    let translationSampler: THREE.Interpolant | undefined;
     if (hipsTrack && hips) {
       hipsTrack.name = `${hips.uuid}.position`;
       tracks.push(hipsTrack);
+      translationSampler = hipsTrack.createInterpolant();
     }
-    const prepared = { clip: new THREE.AnimationClip(path, animation.duration, tracks), animated, hasTranslation: Boolean(hipsTrack && hips) };
+    const prepared: PreparedClip = { clip: new THREE.AnimationClip(path, animation.duration, tracks), rotations, translation: translationSampler };
     this.clips.set(path, prepared);
     return prepared;
   }

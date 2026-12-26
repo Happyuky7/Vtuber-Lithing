@@ -6,6 +6,7 @@ import { isStudioExpression, STUDIO_PREVIEW_EXPRESSION } from './custom-expressi
 import type { LightingMode } from './lighting-presets';
 import type { AvatarRenderer } from './renderer';
 import { defaultSettings, type AvatarTransform, type CameraFraming, type LightingSettings } from './settings';
+import { settleSpringBones } from './spring-bones';
 import { normalizedAxisSign, relaxedArmPose } from './vrm-axes';
 
 export interface AvatarExpressionInfo {
@@ -145,10 +146,22 @@ export class VrmLoader {
     this.smoothGeometryNormals(vrm);
     if (this.shadingRepair === 'extended') linearizeVrm0ColorBinds(vrm);
     this.applyTransform(vrm);
+    // The spring bones were set up before the VRM 0.x half turn and the transform above moved the
+    // avatar: without this their tips swing back towards where it was (a shirt hem flipped up).
+    settleSpringBones(vrm);
+    this.springTime = 0;
     this.avatarRenderer.scene.add(vrm.scene);
     this.current = vrm;
     this.appliedLightingSignature = '';
     return vrm;
+  }
+
+  /**
+   * Puts the spring bones back at rest where the avatar stands now. Call it after placing the avatar
+   * somewhere else in one go (centering, the preview view and back), not during a drag.
+   */
+  settleSpringBones(): void {
+    settleSpringBones(this.current);
   }
 
   cancelPendingLoad(): void {

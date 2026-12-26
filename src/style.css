@@ -76,6 +76,7 @@ body.preview-mode #canvas-host { pointer-events: none; touch-action: none; }
 .module-overview { padding: 4px 0 12px; }
 .module-overview h3 { margin: 5px 0; font-size: calc(16px * var(--text-scale, 1)); }
 .module-badge { margin-left: 5px; padding: 2px 5px; border-radius: 4px; background: #344b45; color: #9ce4c4; font-size: calc(10px * var(--text-scale, 1)); letter-spacing: 0; text-transform: none; }
+label.check .module-badge { white-space: nowrap; }
 .module-badge.costly { background: #514328; color: #f5d98b; }
 .accessory-panel, .collision-panel, .throwables-panel, .integrations-panel, .sdk-panel { padding: 13px 0; border-top: 1px solid #2a303c; }
 .accessory-add-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0; }

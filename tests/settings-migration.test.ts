@@ -61,6 +61,7 @@ describe.each(fixtures)('settings saved by $appVersion (settings version $settin
     expect(loaded.invertHeadTurn).toBe(false);
     expect(loaded.experimentalAxisLock).toBe(false);
     expect(loaded.cameraAssistant).toBe(false);
+    expect([loaded.blinkTogether, loaded.fastHeadTurns]).toEqual([false, false]);
   });
 
   it('have every current field, and nothing but JSON', () => {
@@ -126,23 +127,25 @@ describe('settings migration details', () => {
 
   it('damaged 1.2.0 fields fall back to off / empty', () => {
     const loaded = normalizeSettings({
-      outfits: 'broken', handCalibration: { left: 1 }, vrchatExpressionMappings: [1, 2], invertHeadTurn: 'yes', experimentalAxisLock: 1, cameraAssistant: 'true'
+      outfits: 'broken', handCalibration: { left: 1 }, vrchatExpressionMappings: [1, 2], invertHeadTurn: 'yes', experimentalAxisLock: 1, cameraAssistant: 'true', blinkTogether: 'yes', fastHeadTurns: 1
     } as never, CURRENT_VERSION);
     expect(loaded.outfits).toEqual({ sets: [], active: '' });
     expect(loaded.handCalibration).toBeNull();
     expect(loaded.vrchatExpressionMappings).toEqual({});
     expect([loaded.invertHeadTurn, loaded.experimentalAxisLock, loaded.cameraAssistant]).toEqual([false, false, false]);
+    expect([loaded.blinkTogether, loaded.fastHeadTurns]).toEqual([false, false]);
   });
 
   it('saved 1.2.0 fields are kept', () => {
     const outfits = { sets: [{ id: 'a', name: 'A', key: 'G', hidden: ['mesh:Cap/Hood#0'], shapes: [] }], active: 'a' };
     const handCalibration = { left: { x: 2.4, y: 2.5, depth: -0.1 }, right: { x: -2.6, y: 2.7, depth: -0.2 }, capturedAt: 5 };
     const vrchatExpressionMappings = { avtr_abc: [{ expression: 'happy', parameter: 'Smile', kind: 'bool', on: 1, off: 0 }] };
-    const loaded = normalizeSettings({ outfits, handCalibration, vrchatExpressionMappings, invertHeadTurn: true, experimentalAxisLock: true, cameraAssistant: true } as never, CURRENT_VERSION);
+    const loaded = normalizeSettings({ outfits, handCalibration, vrchatExpressionMappings, invertHeadTurn: true, experimentalAxisLock: true, cameraAssistant: true, blinkTogether: true, fastHeadTurns: true } as never, CURRENT_VERSION);
     expect(loaded.outfits).toEqual(outfits);
     expect(loaded.handCalibration).toEqual(handCalibration);
     expect(loaded.vrchatExpressionMappings).toEqual(vrchatExpressionMappings);
     expect([loaded.invertHeadTurn, loaded.experimentalAxisLock, loaded.cameraAssistant]).toEqual([true, true, true]);
+    expect([loaded.blinkTogether, loaded.fastHeadTurns]).toEqual([true, true]);
   });
 
   it('the two light modes never stay on together', () => {

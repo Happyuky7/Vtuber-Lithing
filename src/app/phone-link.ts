@@ -8,6 +8,8 @@ export const PHONE_LINK_CAMERA = 'phone-link';
 
 export interface PhoneLinkInfo { port: number; addresses: string[]; code: string; }
 export type PhoneLinkState = 'waiting' | 'connected' | 'disconnected';
+/** Why a pairing ended by itself: no phone in ten minutes, the phone did not come back, or too many wrong codes. */
+export type PhoneLinkEnd = 'expired' | 'lost' | 'wrong-codes';
 /** What the Settings status block shows: the server's state as the user sees it. */
 export interface PhoneServerStatus { state: 'stopped' | 'waiting' | 'connected' | 'receiving'; device?: string; info?: PhoneLinkInfo; }
 export interface PhoneVideoInfo { width?: number; height?: number; facing?: 'user' | 'environment'; }
@@ -18,6 +20,8 @@ export interface PhoneLinkHandlers {
   onStream(stream: MediaStream): void;
   /** The stream given to onStream is gone (bye, disconnect or a failed connection). */
   onStreamEnded(): void;
+  /** The PC stopped listening by itself. The next start() has a new code. */
+  onStopped?(reason: PhoneLinkEnd): void;
   onInfo?(info: PhoneVideoInfo): void;
   onError?(error: unknown): void;
 }
@@ -27,6 +31,11 @@ type SignalMessage =
   | { type: 'ice'; candidate?: RTCIceCandidateInit | null }
   | { type: 'bye' }
   | ({ type: 'info' } & PhoneVideoInfo);
+
+/** Longer texts are not signalling (the backend has the same limit). */
+const MAX_SIGNAL_LENGTH = 64 * 1024;
+/** Candidates that may wait for the offer; a phone has a handful. */
+const MAX_PENDING_CANDIDATES = 32;
 
 /**
  * Desktop side of the phone camera link. The Rust backend runs the LAN
@@ -56,20 +65,26 @@ export class PhoneLink {
 
   /** `preferredPort` is only used when the server is not running yet; it falls back through the next nine ports. */
   async start(preferredPort?: number): Promise<PhoneLinkInfo> {
-    if (!this.unlisten.length) {
-      this.unlisten = await Promise.all([
-        listen<{ state: PhoneLinkState; device?: string }>('phone-link://status', (event) => this.handleStatus(event.payload.state, event.payload.device)),
-        listen<string>('phone-link://message', (event) => { this.queue = this.queue.then(() => this.handleMessage(event.payload)).catch((error) => this.handlers.onError?.(error)); })
-      ]);
-    }
+    await this.subscribe();
     try {
-      this.currentInfo = await invoke<PhoneLinkInfo>('phone_link_start', { preferredPort: preferredPort ?? null });
+      const info = await invoke<PhoneLinkInfo>('phone_link_start', { preferredPort: preferredPort ?? null });
+      // The previous pairing may have run out while this one was opening.
+      await this.subscribe();
+      this.currentInfo = info;
     } catch (error) {
       this.release();
       throw error;
     }
     if (this.currentState === 'stopped') this.currentState = 'waiting';
     return this.currentInfo;
+  }
+
+  private async subscribe(): Promise<void> {
+    if (this.unlisten.length) return;
+    this.unlisten = await Promise.all([
+      listen<{ state: PhoneLinkState | 'stopped'; device?: string; reason?: PhoneLinkEnd }>('phone-link://status', ({ payload }) => this.handleStatus(payload.state, payload.device, payload.reason)),
+      listen<string>('phone-link://message', (event) => { this.queue = this.queue.then(() => this.handleMessage(event.payload)).catch((error) => this.handlers.onError?.(error)); })
+    ]);
   }
 
   async stop(): Promise<void> {
@@ -101,18 +116,26 @@ export class PhoneLink {
     return invoke('phone_link_send', { message: JSON.stringify(message) });
   }
 
-  private handleStatus(state: PhoneLinkState, device?: string): void {
+  private handleStatus(state: PhoneLinkState | 'stopped', device?: string, reason: PhoneLinkEnd = 'lost'): void {
     if (this.currentState === 'stopped') return;
+    if (state === 'stopped') {
+      this.closePeer();
+      this.release();
+      this.handlers.onStopped?.(reason);
+      return;
+    }
     this.currentState = state;
     if (state === 'connected') this.currentDevice = device;
-    // The server keeps listening after a disconnect, so the phone can come back.
+    // The server listens again for a little over a minute, so that the same phone can come back.
     if (state === 'disconnected') this.closePeer();
     this.handlers.onState(state, device ?? this.currentDevice);
   }
 
   private async handleMessage(raw: string): Promise<void> {
-    let message: SignalMessage;
-    try { message = JSON.parse(raw) as SignalMessage; } catch { return; }
+    if (raw.length > MAX_SIGNAL_LENGTH) return;
+    let message: SignalMessage | null;
+    try { message = JSON.parse(raw) as SignalMessage | null; } catch { return; }
+    if (!message || typeof message !== 'object') return;
     if (this.currentState === 'stopped') return;
     if (message.type === 'offer' && typeof message.sdp === 'string') await this.answer(message.sdp);
     else if (message.type === 'ice' && message.candidate) await this.addCandidate(message.candidate);
@@ -139,7 +162,9 @@ export class PhoneLink {
       if (peer.connectionState === 'connected') this.announceStream(peer);
       else if (peer.connectionState === 'failed' || peer.connectionState === 'closed') this.closePeer();
     };
-    await peer.setRemoteDescription({ type: 'offer', sdp });
+    // The browser's own error quotes the SDP, and errors are shown and logged.
+    try { await peer.setRemoteDescription({ type: 'offer', sdp }); }
+    catch { throw new Error('The phone sent a video offer this PC cannot use.'); }
     for (const candidate of this.pendingCandidates.splice(0)) await peer.addIceCandidate(candidate).catch(() => undefined);
     await peer.setLocalDescription(await peer.createAnswer());
     if (this.peer !== peer || !peer.localDescription) return;
@@ -148,7 +173,10 @@ export class PhoneLink {
 
   private async addCandidate(candidate: RTCIceCandidateInit): Promise<void> {
     // Candidates that arrive before the offer wait for it.
-    if (!this.peer?.remoteDescription) { this.pendingCandidates.push(candidate); return; }
+    if (!this.peer?.remoteDescription) {
+      if (this.pendingCandidates.length < MAX_PENDING_CANDIDATES) this.pendingCandidates.push(candidate);
+      return;
+    }
     await this.peer.addIceCandidate(candidate).catch(() => undefined);
   }
 

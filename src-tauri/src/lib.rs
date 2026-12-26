@@ -5,6 +5,7 @@ mod commands;
 mod extension_hotkeys;
 mod extension_net;
 mod file_library;
+mod handover;
 mod hardware_survey;
 mod public_storage;
 mod secure_store;
@@ -106,6 +107,7 @@ pub fn run() {
             vrchat_osc::vrchat_osc_send_parameters,
             app_updates::update_check,
             app_updates::update_install,
+            handover::write_handover,
             hardware_survey::hardware_survey_available,
             hardware_survey::hardware_survey_preview,
             hardware_survey::hardware_survey_send

@@ -109,6 +109,10 @@ export function initVTubeStudioMode(root: HTMLElement, deps: VTubeStudioModeDeps
           <label class="check"><input type="checkbox" class="vts-low-light" /> ${t('lowLight')}</label>
           <label>${t('eyesOpenness')} <input type="range" class="vts-openness" min="0" max="1" step="0.05" /><output class="vts-openness-out"></output></label>
           <p class="hint">${t('eyesOpennessHint')}</p>
+          <label class="check"><input type="checkbox" class="vts-blink-together" /> ${t('blinkTogether')}</label>
+          <p class="hint">${t('blinkTogetherHint')}</p>
+          <label class="check"><input type="checkbox" class="vts-fast-turns" /> <span>${t('fastHeadTurns')} <span class="vts-badge">${t('experimentalFeature')}</span></span></label>
+          <p class="hint">${t('fastHeadTurnsHint')}</p>
           <div class="vts-buttons">
             <button type="button" class="secondary vts-calibrate"></button>
             <button type="button" class="secondary vts-calibrate-eyes"></button>
@@ -170,6 +174,8 @@ export function initVTubeStudioMode(root: HTMLElement, deps: VTubeStudioModeDeps
   const gazeStatus = $('.vts-gaze-status');
   const clearGaze = $<HTMLButtonElement>('.vts-clear-gaze');
   const gazeAuto = $<HTMLInputElement>('.vts-gaze-auto');
+  const blinkTogether = $<HTMLInputElement>('.vts-blink-together');
+  const fastTurns = $<HTMLInputElement>('.vts-fast-turns');
   const gazeIntensity = $<HTMLInputElement>('.vts-gaze-intensity');
   const gazeIntensityOut = $('.vts-gaze-intensity-out');
   const portInput = $<HTMLInputElement>('.vts-port');
@@ -201,6 +207,8 @@ export function initVTubeStudioMode(root: HTMLElement, deps: VTubeStudioModeDeps
     micSensitivityOut.textContent = settings.microphoneSensitivity.toFixed(1);
     glasses.checked = settings.glassesTrackingMode;
     gazeAuto.checked = settings.gazeAuto;
+    blinkTogether.checked = settings.blinkTogether;
+    fastTurns.checked = settings.fastHeadTurns;
     gazeIntensity.value = String(settings.eyeSensitivity);
     gazeIntensityOut.textContent = settings.eyeSensitivity.toFixed(1);
     lowLight.checked = settings.lowLightMode;
@@ -238,6 +246,8 @@ export function initVTubeStudioMode(root: HTMLElement, deps: VTubeStudioModeDeps
   calibrateEyes.addEventListener('click', () => deps.calibrateEyes());
   clearEyes.addEventListener('click', () => deps.patch({ eyeCalibration: null }));
   calibrateGaze.addEventListener('click', () => deps.calibrateGaze());
+  blinkTogether.addEventListener('change', () => deps.patch({ blinkTogether: blinkTogether.checked }));
+  fastTurns.addEventListener('change', () => deps.patch({ fastHeadTurns: fastTurns.checked }));
   gazeAuto.addEventListener('change', () => deps.patch({ gazeAuto: gazeAuto.checked }));
   gazeIntensity.addEventListener('input', () => {
     gazeIntensityOut.textContent = Number(gazeIntensity.value).toFixed(1);

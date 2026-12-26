@@ -1,6 +1,6 @@
 [package]
 name = "vtuber-lithing"
-version = "1.2.0-beta.1"
+version = "1.2.0-beta.2"
 description = "Lightweight 3D VTuber tracking application"
 authors = ["Happyuky7"]
 edition = "2021"

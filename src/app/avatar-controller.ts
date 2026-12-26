@@ -89,6 +89,8 @@ export class AvatarController {
    */
   private springTime = 0;
   private readonly springVelocity: TrackingData = { ...neutral };
+  /** Fast head turns: the head's follow shortens while it is far behind the tracked pose (see turnFollow). */
+  private fastTurns = false;
   /** Time apply() spent in the expression mapping, for the Debug tab's frame breakdown. */
   mappingMs = 0;
 
@@ -98,20 +100,24 @@ export class AvatarController {
     if (!this.springTime) for (const key in this.springVelocity) this.springVelocity[key as keyof TrackingData] = 0;
   }
 
+  /** Tracking → Experimental → Fast head turns: also shortens the easing here, on large movements only. */
+  setFastHeadTurns(enabled: boolean): void { this.fastTurns = enabled; }
+
   apply(vrm: VRM, source: TrackingData, headSensitivity: number, bodyMovementRange: number, mouthSensitivity: number, mouthThreshold: number, mouthMax: number, mouthSmoothing: number, eyeSensitivity: number, expressionInput: ExpressionInput, delta: number, mouseLook?: { x: number; y: number }, idleAnimation = true): void {
     if (idleAnimation) this.idlePhase += delta * 1.6;
     const step = Math.max(0, delta);
     for (const key of TRACKING_KEYS) {
+      const follow = this.fastTurns && HEAD_CHANNELS.has(key) ? turnFollow(source[key] - this.smoothed[key]) : 1;
       const referenceAlpha = key === 'mouthOpen' ? mouthSmoothing : key === 'blinkLeft' || key === 'blinkRight' ? 0.38 : 0.22;
       if (this.springTime > 0) {
         // The same lag as the classic blend for the mouth (its own setting); blinks stay quick.
         const time = key === 'mouthOpen' ? -1 / (60 * Math.log(1 - clampRange(referenceAlpha, 0.01, 0.95)))
           : key === 'blinkLeft' || key === 'blinkRight' ? 0.03
           : key === 'eyeLookX' || key === 'eyeLookY' ? this.springTime * 0.8
-          : this.springTime;
+          : this.springTime * follow;
         this.smoothed[key] = smoothDamp(this.smoothed[key], source[key], this.springVelocity, key, time, step);
       } else {
-        const frameIndependentAlpha = 1 - Math.pow(1 - referenceAlpha, step * 60);
+        const frameIndependentAlpha = 1 - Math.pow(1 - referenceAlpha, step * 60 / follow);
         this.smoothed[key] += (source[key] - this.smoothed[key]) * frameIndependentAlpha;
       }
     }
@@ -786,6 +792,15 @@ const TRACKING_KEYS = Object.keys(neutral) as (keyof TrackingData)[];
  * frame time): reaches a moving target `smoothTime` seconds behind, with no overshoot and no
  * corners in its velocity. The velocity is kept in `velocities[key]`.
  */
+const HEAD_CHANNELS: ReadonlySet<keyof TrackingData> = new Set(['headYaw', 'headPitch', 'headRoll', 'headX', 'headY', 'headZ']);
+/**
+ * Fast head turns: how much of the easing time is left when the head is `behind` the tracked
+ * pose. All of it for a still head and small movements, half of it in the middle of a turn.
+ */
+export function turnFollow(behind: number): number {
+  return 1 - 0.5 * Math.min(1, Math.max(0, (Math.abs(behind) - 0.12) / 0.1));
+}
+
 function smoothDamp(current: number, target: number, velocities: TrackingData, key: keyof TrackingData, smoothTime: number, delta: number): number {
   if (delta <= 0) return current;
   const omega = 2 / Math.max(0.001, smoothTime);

@@ -2,6 +2,7 @@
 // That checkout is not part of this repository (nor of the public release export), so the
 // client is copied rather than imported: re-copy it when the plugin's wire format or commands
 // change. src/app/native-tracker.ts adapts it to the app and feature-detects optional setters.
+// Added in this copy (keep it when re-copying): setIncludeRaw.
 /**
  * Web-side client of the native tracker (Tauri plugin `lithing-tracking`).
  *
@@ -308,6 +309,11 @@ export class NativeFaceTracker {
     this.settings.face.highLight = this.settings.hands.highLight = enabled;
     this.push();
   }
+  /**
+   * Keeps the raw landmarks in every result. They reach the page only when start() also asks for
+   * them (`wire.faceLandmarks`); without this the next settings update would switch them off again.
+   */
+  setIncludeRaw(enabled: boolean): void { this.settings.includeRaw = enabled; this.push(); }
   setTrackingStability(stability: number): void { this.settings.face.stability = Math.max(0, Math.min(1, stability)); this.push(); }
   setFingerSmoothing(smoothing: number): void { this.settings.hands.fingerSmoothing = Math.max(0, Math.min(1, smoothing)); this.push(); }
   setHandQuality(quality: HandTrackingQuality): void { this.settings.hands.quality = quality; this.push(); }
